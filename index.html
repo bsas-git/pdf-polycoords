@@ -1,0 +1,3100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF Polygons — Coordinate Mapper</title>
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- PDF.js v3.11.174 via CDNJS -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            slate: {
+              850: '#172033',
+              950: '#0b1120',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+
+    .workspace-grid {
+      background-color: #0b1120;
+      background-image:
+        linear-gradient(to right, rgba(30, 41, 59, 0.45) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(30, 41, 59, 0.45) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+
+    #draw-canvas {
+      cursor: crosshair;
+      touch-action: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans h-screen flex flex-col overflow-hidden select-none">
+
+  <!-- ===================================================================== -->
+  <!-- BARRA SUPERIOR DE FERRAMENTAS (HEADER)                                -->
+  <!-- ===================================================================== -->
+  <header class="bg-slate-900 border-b border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-20 shadow-md">
+
+    <!-- Logo & Upload -->
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center shadow-inner shadow-indigo-400/30">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16l4-4m0 0l4 4m-4-4v8" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-sm font-bold tracking-tight text-white leading-none">PDF Polygons</h1>
+          <span id="app-subtitle" class="text-[11px] text-slate-400 font-mono">Coordinate Mapper</span>
+        </div>
+      </div>
+
+      <div class="h-6 w-px bg-slate-800 hidden sm:block"></div>
+
+      <!-- Botão Carregar PDF -->
+      <label for="pdf-upload" class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-xs font-medium text-white transition shadow-sm">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+        </svg>
+        <span id="lbl-open-pdf">Open PDF</span>
+      </label>
+      <input id="pdf-upload" type="file" accept="application/pdf" class="hidden" />
+      <span id="file-name-badge" class="hidden md:inline-block text-xs text-slate-400 font-mono truncate max-w-[160px]" title="No file loaded">
+        No PDF loaded
+      </span>
+    </div>
+
+    <!-- Controles Centrais: Navegação de Página, Zoom e Modo de Desenho -->
+    <div id="toolbar-controls" class="flex flex-wrap items-center gap-2 opacity-50 pointer-events-none transition-opacity">
+
+      <!-- Paginação -->
+      <div class="flex items-center bg-slate-850 border border-slate-700/80 rounded-lg p-0.5">
+        <button id="btn-prev-page" type="button" title="Previous Page" class="p-1.5 rounded-md hover:bg-slate-700 text-slate-300 disabled:opacity-30 disabled:pointer-events-none transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+        </button>
+        <div class="px-1.5 flex items-center gap-1 text-xs font-mono text-slate-200">
+          <span id="lbl-page-short">Pg.</span>
+          <input id="page-num-input" type="number" min="1" value="0" class="w-11 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-center text-xs font-mono text-white focus:outline-none focus:border-indigo-500" />
+          <span>/<span id="page-count">0</span></span>
+        </div>
+        <button id="btn-next-page" type="button" title="Next Page" class="p-1.5 rounded-md hover:bg-slate-700 text-slate-300 disabled:opacity-30 disabled:pointer-events-none transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+
+      <!-- Zoom -->
+      <div class="flex items-center bg-slate-850 border border-slate-700/80 rounded-lg p-0.5">
+        <button id="btn-zoom-out" type="button" title="Zoom Out (-)" class="p-1.5 rounded-md hover:bg-slate-700 text-slate-300 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 12H4"/></svg>
+        </button>
+        <button id="btn-zoom-reset" type="button" title="Reset to 100%" class="px-2 py-1 text-xs font-mono text-slate-200 hover:bg-slate-700 rounded-md transition min-w-[54px]">
+          125%
+        </button>
+        <button id="btn-zoom-in" type="button" title="Zoom In (+)" class="p-1.5 rounded-md hover:bg-slate-700 text-slate-300 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+        </button>
+        <button id="btn-zoom-fit" type="button" title="Fit to Width" class="px-2 py-1 text-xs text-slate-300 hover:bg-slate-700 rounded-md transition border-l border-slate-700/80 ml-0.5">
+          Fit
+        </button>
+      </div>
+
+      <!-- Modo de Ferramenta (Polígono Livre vs Retângulo Rápido) -->
+      <div id="draw-mode-group" class="flex items-center bg-slate-850 border border-slate-700/80 rounded-lg p-0.5" title="Drawing Mode">
+        <button id="mode-polygon" type="button" class="flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-indigo-600 text-white shadow-sm transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 5v8l-8 5-8-5V8l8-5z" />
+          </svg>
+          <span id="lbl-mode-polygon">Polygon</span>
+        </button>
+        <button id="mode-rect" type="button" class="flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-slate-300 hover:text-white transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <rect x="4" y="5" width="16" height="14" rx="1" />
+          </svg>
+          <span id="lbl-mode-rect">Rectangle</span>
+        </button>
+      </div>
+
+      <!-- Seletor de Origem das Coordenadas -->
+      <div id="origin-wrapper" class="flex items-center bg-slate-850 border border-slate-700/80 rounded-lg px-2 py-1 gap-1.5" title="PDF Coordinate Origin (0,0)">
+        <span id="lbl-origin" class="text-[11px] text-slate-400 hidden xl:inline">Origin:</span>
+        <select id="coord-origin" class="bg-transparent text-xs font-medium text-slate-200 focus:outline-none cursor-pointer">
+          <option id="opt-origin-bl" value="bottom-left" class="bg-slate-900">Bottom-Left (PDF Standard)</option>
+          <option id="opt-origin-tl" value="top-left" class="bg-slate-900">Top-Left (Web/Canvas)</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Ações de Exportação & Seletor de Idioma -->
+    <div class="flex items-center gap-2">
+      <div id="export-controls" class="flex items-center gap-2 opacity-50 pointer-events-none transition-opacity">
+        <button id="btn-open-export-img" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-xs font-medium text-white transition shadow-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+          <span id="lbl-save-image">Save Image</span>
+        </button>
+
+        <button id="btn-export-json" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 transition">
+          <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+          <span id="lbl-copy-json" class="hidden sm:inline">Copy JSON</span>
+        </button>
+      </div>
+
+      <!-- Seletor de Idioma -->
+      <div id="lang-wrapper" class="flex items-center bg-slate-850 border border-slate-700/80 rounded-lg px-2 py-1.5 gap-1.5" title="Interface Language">
+        <svg class="w-3.5 h-3.5 text-indigo-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
+        </svg>
+        <select id="language-select" aria-label="Language" class="bg-transparent text-xs font-medium text-slate-200 focus:outline-none cursor-pointer">
+          <option value="en" class="bg-slate-900">English</option>
+          <option value="pt-BR" class="bg-slate-900">Português (BR)</option>
+          <option value="es" class="bg-slate-900">Español</option>
+          <option value="fr" class="bg-slate-900">Français</option>
+        </select>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- CORPO PRINCIPAL: ÁREA DO CANVAS + PAINEL LATERAL                      -->
+  <!-- ===================================================================== -->
+  <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+    <!-- ÁREA DE VISUALIZAÇÃO E DESENHO DO PDF -->
+    <main id="canvas-viewport" class="flex-1 relative workspace-grid overflow-auto flex items-start justify-center p-4 sm:p-8">
+
+      <!-- Tela Inicial / Dropzone quando nenhum PDF está carregado -->
+      <div id="empty-state" class="m-auto max-w-md w-full bg-slate-900/90 backdrop-blur border-2 border-dashed border-slate-700 hover:border-indigo-500 rounded-2xl p-8 text-center transition-colors shadow-2xl">
+        <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+        </div>
+        <h2 id="empty-title" class="text-lg font-semibold text-white mb-1">Load a PDF document</h2>
+        <p id="empty-desc" class="text-xs text-slate-400 mb-6 leading-relaxed">
+          Drag and drop a PDF file here or click the button below. All processing happens locally in your browser (100% private).
+        </p>
+        <label for="pdf-upload" class="cursor-pointer inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-medium text-white shadow-lg shadow-indigo-600/25 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+          <span id="empty-cta">Select PDF File</span>
+        </label>
+        <div class="mt-6 pt-4 border-t border-slate-800 grid grid-cols-3 gap-2 text-[11px] text-slate-400">
+          <div><strong id="empty-tip-1-title" class="text-slate-200 block">Click</strong><span id="empty-tip-1-desc">Add vertex</span></div>
+          <div><strong id="empty-tip-2-title" class="text-slate-200 block">Double-click Area</strong><span id="empty-tip-2-desc">Edit points</span></div>
+          <div><strong id="empty-tip-3-title" class="text-slate-200 block">PNG / JPG</strong><span id="empty-tip-3-desc">Export with X,Y</span></div>
+        </div>
+      </div>
+
+      <!-- Contêiner das Camadas de Canvas (PDF Base + Overlay de Polígonos) -->
+      <div id="canvas-stack" class="hidden relative shadow-2xl shadow-black/80 ring-1 ring-slate-700/70 bg-white my-auto">
+        <canvas id="pdf-canvas" class="block"></canvas>
+        <canvas id="draw-canvas" class="absolute inset-0 block"></canvas>
+      </div>
+
+      <!-- Barra Flutuante de Controles do Desenho em Andamento -->
+      <div id="active-drawing-bar" class="hidden fixed bottom-10 left-1/2 -translate-x-1/2 lg:left-[calc(50%-200px)] bg-slate-900/95 backdrop-blur border border-indigo-500/50 rounded-full px-4 py-2 shadow-2xl flex items-center gap-3 z-30">
+        <span class="flex items-center gap-1.5 text-xs font-medium text-indigo-300">
+          <span class="w-2 h-2 rounded-full bg-indigo-400 animate-ping"></span>
+          <span id="lbl-drawing-status">Drawing (<span id="vertex-counter">0</span> vertices)</span>
+        </span>
+        <div class="h-4 w-px bg-slate-700"></div>
+        <button id="btn-undo-vertex" type="button" class="text-xs text-slate-300 hover:text-white px-2 py-0.5 rounded hover:bg-slate-800 transition" title="Shortcut: Backspace">
+          Undo Point
+        </button>
+        <button id="btn-finish-poly" type="button" class="text-xs bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-1 rounded-full transition" title="Shortcut: Enter">
+          Close Polygon
+        </button>
+        <button id="btn-cancel-poly" type="button" class="text-xs text-rose-400 hover:text-rose-300 px-2 py-0.5 rounded hover:bg-slate-800 transition" title="Shortcut: Esc">
+          Cancel
+        </button>
+      </div>
+
+      <!-- Barra Flutuante do Modo de Edição de Pontos -->
+      <div id="edit-mode-bar" class="hidden fixed bottom-10 left-1/2 -translate-x-1/2 lg:left-[calc(50%-200px)] bg-slate-900/95 backdrop-blur border border-amber-500/60 rounded-full px-4 py-2 shadow-2xl flex items-center gap-3 z-30">
+        <span class="flex items-center gap-1.5 text-xs font-medium text-amber-300">
+          <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+          <span id="lbl-editing-prefix">Editing:</span> <strong id="editing-poly-name" class="text-white max-w-[140px] truncate">Area</strong>
+        </span>
+        <div class="h-4 w-px bg-slate-700"></div>
+        <span id="lbl-editing-hint" class="hidden sm:inline text-[11px] text-slate-400">
+          Drag vertices • <span class="text-slate-300">+</span> insert point • Right-click removes
+        </span>
+        <button id="btn-exit-edit" type="button" class="text-xs bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold px-3 py-1 rounded-full transition" title="Shortcut: Esc or Enter">
+          Done Editing
+        </button>
+      </div>
+    </main>
+
+    <!-- PAINEL LATERAL DIREITO: ÁREAS MAPEADAS & COORDENADAS -->
+    <aside class="w-full lg:w-[400px] xl:w-[430px] bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-800 flex flex-col h-[42vh] lg:h-auto z-10">
+
+      <!-- Cabeçalho do Painel Lateral -->
+      <div class="p-3.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900/60">
+        <div>
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+            <span id="lbl-sidebar-title">Mapped Areas</span>
+            <span id="poly-count-badge" class="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-mono text-[11px]">0</span>
+          </h2>
+          <p id="lbl-sidebar-subtitle" class="text-[11px] text-slate-400 mt-0.5">Double-click an area to edit points</p>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <button id="btn-toggle-live-coords" type="button" title="Show/hide x, y labels on screen preview" class="p-1.5 rounded-lg bg-slate-850 hover:bg-slate-800 text-slate-400 border border-slate-700/80 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+            </svg>
+          </button>
+          <select id="filter-scope" class="bg-slate-850 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-slate-300 focus:outline-none">
+            <option id="opt-scope-current" value="current">Current Page</option>
+            <option id="opt-scope-all" value="all">All Pages</option>
+          </select>
+          <button id="btn-clear-page" type="button" title="Remove all polygons on this page" class="p-1.5 rounded-lg bg-slate-850 hover:bg-rose-950/60 text-slate-400 hover:text-rose-400 border border-slate-700/80 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Lista Rolável de Polígonos -->
+      <div id="polygons-list" class="flex-1 overflow-y-auto p-3 space-y-2.5 select-text">
+        <div id="no-polygons-msg" class="text-center py-10 px-4">
+          <p id="lbl-no-polygons-title" class="text-xs text-slate-400">No areas drawn yet.</p>
+          <p id="lbl-no-polygons-desc" class="text-[11px] text-slate-500 mt-1">
+            Click on the document to place polygon vertices and close it by clicking the starting point or pressing <kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-slate-300">Enter</kbd>.
+          </p>
+        </div>
+      </div>
+
+      <!-- Resumo Técnico da Página (Dimensões em pt) -->
+      <div class="px-3.5 py-2 bg-slate-950 border-t border-slate-800 flex items-center justify-between text-[11px] font-mono text-slate-400">
+        <span><span id="lbl-pdf-dim">PDF Size:</span> <strong id="pdf-dimensions" class="text-slate-200">—</strong></span>
+        <span><span id="lbl-unit">Unit:</span> <strong class="text-indigo-400">pt (1/72")</strong></span>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- BARRA DE STATUS INFERIOR (COORDENADAS EM TEMPO REAL)                  -->
+  <!-- ===================================================================== -->
+  <footer class="bg-slate-900 border-t border-slate-800 px-3 py-1.5 flex items-center justify-between text-[11px] text-slate-400 z-20">
+    <div class="flex items-center gap-4 font-mono">
+      <span class="flex items-center gap-1.5">
+        <span class="text-slate-500">X:</span>
+        <strong id="cursor-x" class="text-emerald-400 min-w-[56px]">0.00 pt</strong>
+      </span>
+      <span class="flex items-center gap-1.5">
+        <span class="text-slate-500">Y:</span>
+        <strong id="cursor-y" class="text-emerald-400 min-w-[56px]">0.00 pt</strong>
+      </span>
+      <span class="hidden sm:inline text-slate-600">|</span>
+      <span id="status-hint" class="hidden sm:inline font-sans text-slate-400">
+        Ready. Load a PDF to start mapping.
+      </span>
+    </div>
+    <div class="font-mono text-slate-500 hidden md:block">
+      PDF.js v3.11 • 100% Client-Side
+    </div>
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: EXPORTAR IMAGEM (PNG / JPG)                                    -->
+  <!-- ===================================================================== -->
+  <div id="export-img-modal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 shadow-2xl">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+          <span id="lbl-modal-export-title">Export Drawn Page as Image</span>
+        </h3>
+        <button id="close-export-modal" type="button" class="text-slate-400 hover:text-white p-1 rounded-lg">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="py-4 space-y-4 text-xs">
+        <!-- Formato -->
+        <div>
+          <label id="lbl-export-format" class="block text-slate-300 font-medium mb-1.5">File Format</label>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="cursor-pointer flex items-center justify-center gap-2 p-2.5 rounded-xl border border-slate-700 bg-slate-850 has-[:checked]:border-emerald-500 has-[:checked]:bg-emerald-500/10 transition">
+              <input type="radio" name="export-format" value="png" checked class="accent-emerald-500" />
+              <span class="font-semibold text-white">PNG</span>
+              <span id="lbl-format-png-hint" class="text-[10px] text-slate-400">(Lossless)</span>
+            </label>
+            <label class="cursor-pointer flex items-center justify-center gap-2 p-2.5 rounded-xl border border-slate-700 bg-slate-850 has-[:checked]:border-emerald-500 has-[:checked]:bg-emerald-500/10 transition">
+              <input type="radio" name="export-format" value="jpeg" class="accent-emerald-500" />
+              <span class="font-semibold text-white">JPG</span>
+              <span id="lbl-format-jpg-hint" class="text-[10px] text-slate-400">(Compact)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Resolução / Escala -->
+        <div>
+          <label id="lbl-export-scale" class="block text-slate-300 font-medium mb-1.5">Output Resolution</label>
+          <select id="export-scale" class="w-full bg-slate-850 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-emerald-500">
+            <option id="opt-scale-1" value="1">1x — Standard (72 DPI)</option>
+            <option id="opt-scale-2" value="2" selected>2x — High Definition (144 DPI - Recommended)</option>
+            <option id="opt-scale-3" value="3">3x — Ultra HD / Print (216 DPI)</option>
+          </select>
+        </div>
+
+        <!-- Opções Visuais -->
+        <div class="space-y-2 pt-1">
+          <label class="flex items-center gap-2.5 cursor-pointer text-slate-300">
+            <input id="export-include-polygons" type="checkbox" checked class="w-4 h-4 rounded accent-emerald-500" />
+            <span id="lbl-include-polygons">Include area polygons and fills</span>
+          </label>
+          <label class="flex items-center gap-2.5 cursor-pointer text-slate-300">
+            <input id="export-include-labels" type="checkbox" checked class="w-4 h-4 rounded accent-emerald-500" />
+            <span id="lbl-include-labels">Include area name labels</span>
+          </label>
+          <label class="flex items-center gap-2.5 cursor-pointer text-slate-300">
+            <input id="export-include-coords" type="checkbox" checked class="w-4 h-4 rounded accent-emerald-500" />
+            <span id="lbl-include-coords">Show point coordinates (<code class="font-mono text-emerald-400">x:15, y:119</code>)</span>
+          </label>
+          <label class="flex items-center gap-2.5 cursor-pointer text-slate-300">
+            <input id="export-include-vertices" type="checkbox" checked class="w-4 h-4 rounded accent-emerald-500" />
+            <span id="lbl-include-vertices">Highlight vertex markers on polygons</span>
+          </label>
+        </div>
+
+        <!-- Precisão das Coordenadas na Imagem -->
+        <div>
+          <label id="lbl-coord-precision" class="block text-slate-300 font-medium mb-1.5">Coordinate Precision on Image</label>
+          <select id="export-coord-precision" class="w-full bg-slate-850 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-emerald-500">
+            <option id="opt-prec-0" value="0" selected>Rounded integer (e.g. x:15, y:119)</option>
+            <option id="opt-prec-1" value="1">1 decimal place (e.g. x:15.4, y:119.2)</option>
+            <option id="opt-prec-2" value="2">2 decimal places (e.g. x:15.42, y:119.20)</option>
+          </select>
+        </div>
+
+        <!-- Estilo de Posicionamento das Etiquetas -->
+        <div>
+          <label id="lbl-label-layout" class="block text-slate-300 font-medium mb-1.5">Label Placement Style</label>
+          <select id="export-label-layout" class="w-full bg-slate-850 border border-slate-700 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-emerald-500">
+            <option id="opt-layout-smart" value="smart" selected>Auto non-overlapping (with leader lines)</option>
+            <option id="opt-layout-compact" value="compact">Compact near points</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="pt-3 border-t border-slate-800 flex items-center justify-end gap-2">
+        <button id="cancel-export-modal" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 transition">
+          Cancel
+        </button>
+        <button id="confirm-export-img" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white shadow-lg shadow-emerald-600/20 flex items-center gap-1.5 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span id="lbl-download-image">Download Image</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: VISUALIZAR / COPIAR JSON GLOBAL                                -->
+  <!-- ===================================================================== -->
+  <div id="json-modal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-5 shadow-2xl flex flex-col max-h-[85vh]">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+        <h3 id="lbl-modal-json-title" class="text-sm font-bold text-white">Exported Coordinates (JSON)</h3>
+        <button id="close-json-modal" type="button" class="text-slate-400 hover:text-white p-1 rounded-lg">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <pre id="json-output" class="my-3 p-3.5 rounded-xl bg-slate-950 border border-slate-800 font-mono text-[11px] text-emerald-300 overflow-auto flex-1 select-all"></pre>
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+        <button id="btn-download-json" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition">
+          Download .json
+        </button>
+        <button id="btn-copy-json-modal" type="button" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition">
+          Copy to Clipboard
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- NOTIFICAÇÃO TOAST FLUTUANTE                                           -->
+  <!-- ===================================================================== -->
+  <div id="toast" class="pointer-events-none fixed bottom-10 right-4 bg-slate-800 border border-slate-700 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-xl opacity-0 translate-y-2 transition-all duration-200 z-50 flex items-center gap-2">
+    <span id="toast-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+    <span id="toast-msg">Action completed</span>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- LÓGICA DA APLICAÇÃO (JAVASCRIPT PURO)                                 -->
+  <!-- ===================================================================== -->
+  <script>
+    // Configuração obrigatória do Worker do PDF.js v3.11.174
+    if (typeof pdfjsLib !== 'undefined') {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    // =========================================================================
+    // DICIONÁRIO DE INTERNACIONALIZAÇÃO (I18N: EN [PADRÃO], PT-BR, ES, FR)
+    // =========================================================================
+    const I18N = {
+      'en': {
+        htmlLang: 'en',
+        docTitle: 'PDF Polygons — Coordinate Mapper',
+        appSubtitle: 'Coordinate Mapper',
+        openPdf: 'Open PDF',
+        noPdf: 'No PDF loaded',
+        noFileTitle: 'No file loaded',
+        prevPageTitle: 'Previous Page',
+        nextPageTitle: 'Next Page',
+        pageShort: 'Pg.',
+        zoomOutTitle: 'Zoom Out (-)',
+        zoomResetTitle: 'Reset to 100%',
+        zoomInTitle: 'Zoom In (+)',
+        zoomFit: 'Fit',
+        zoomFitTitle: 'Fit to Width',
+        drawModeTitle: 'Drawing Mode',
+        modePolygon: 'Polygon',
+        modeRect: 'Rectangle',
+        originTitle: 'PDF Coordinate Origin (0,0)',
+        originLabel: 'Origin:',
+        originBottomLeft: 'Bottom-Left (PDF Standard)',
+        originTopLeft: 'Top-Left (Web/Canvas)',
+        saveImage: 'Save Image',
+        copyJson: 'Copy JSON',
+        langTitle: 'Interface Language',
+        emptyTitle: 'Load a PDF document',
+        emptyDesc: 'Drag and drop a PDF file here or click the button below. All processing happens locally in your browser (100% private).',
+        emptyCta: 'Select PDF File',
+        emptyTip1Title: 'Click',
+        emptyTip1Desc: 'Add vertex',
+        emptyTip2Title: 'Double-click Area',
+        emptyTip2Desc: 'Edit points',
+        emptyTip3Title: 'PNG / JPG',
+        emptyTip3Desc: 'Export with X,Y',
+        drawingVertices: (n) => `Drawing (${n} ${n === 1 ? 'vertex' : 'vertices'})`,
+        undoPoint: 'Undo Point',
+        undoPointTitle: 'Shortcut: Backspace',
+        closePolygon: 'Close Polygon',
+        closePolygonTitle: 'Shortcut: Enter',
+        cancel: 'Cancel',
+        cancelEscTitle: 'Shortcut: Esc',
+        editingPrefix: 'Editing:',
+        editingHintHtml: 'Drag vertices • <span class="text-slate-300">+</span> insert point • Right-click removes',
+        doneEditing: 'Done Editing',
+        doneEditingTitle: 'Shortcut: Esc or Enter',
+        sidebarTitle: 'Mapped Areas',
+        sidebarSubtitle: 'Double-click an area to edit points',
+        toggleLiveCoordsTitle: 'Show/hide x, y labels on screen preview',
+        scopeCurrent: 'Current Page',
+        scopeAll: 'All Pages',
+        clearPageTitle: 'Remove all polygons on this page',
+        noPolygonsTitle: 'No areas drawn yet.',
+        noPolygonsDescHtml: 'Click on the document to place polygon vertices and close it by clicking the starting point or pressing <kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-slate-300">Enter</kbd>.',
+        pdfSizeLabel: 'PDF Size:',
+        unitLabel: 'Unit:',
+        statusReady: 'Ready. Load a PDF to start mapping.',
+        statusEditing: 'Edit Mode: Drag vertices to reposition, click "+" to insert a point, or press Esc to exit.',
+        statusPolygon: 'Polygon Mode: Click to place vertices. Double-click an existing area to edit its points.',
+        statusRect: 'Rectangle Mode: Click and drag over the PDF to draw a rectangular area.',
+        modalExportTitle: 'Export Drawn Page as Image',
+        exportFormatLabel: 'File Format',
+        formatPngHint: '(Lossless)',
+        formatJpgHint: '(Compact)',
+        exportScaleLabel: 'Output Resolution',
+        scale1: '1x — Standard (72 DPI)',
+        scale2: '2x — High Definition (144 DPI - Recommended)',
+        scale3: '3x — Ultra HD / Print (216 DPI)',
+        includePolygons: 'Include area polygons and fills',
+        includeLabels: 'Include area name labels',
+        includeCoordsHtml: 'Show point coordinates (<code class="font-mono text-emerald-400">x:15, y:119</code>)',
+        includeVertices: 'Highlight vertex markers on polygons',
+        coordPrecisionLabel: 'Coordinate Precision on Image',
+        prec0: 'Rounded integer (e.g. x:15, y:119)',
+        prec1: '1 decimal place (e.g. x:15.4, y:119.2)',
+        prec2: '2 decimal places (e.g. x:15.42, y:119.20)',
+        labelLayoutLabel: 'Label Placement Style',
+        layoutSmart: 'Auto non-overlapping (with leader lines)',
+        layoutCompact: 'Compact near points',
+        downloadImage: 'Download Image',
+        modalJsonTitle: 'Exported Coordinates (JSON)',
+        downloadJson: 'Download .json',
+        copyClipboard: 'Copy to Clipboard',
+        areaPrefix: 'Area',
+        unnamedArea: 'Unnamed area',
+        copySuffix: '(copy)',
+        cardColorTitle: 'Change area color',
+        cardNamePlaceholder: 'Area name...',
+        cardPageShort: 'P.',
+        cardHideTitle: 'Hide area',
+        cardShowTitle: 'Show area',
+        cardEditActiveTitle: 'Finish editing points',
+        cardEditTitle: 'Edit point positions (or double-click area)',
+        cardDuplicateTitle: 'Duplicate area',
+        cardCopyTitle: 'Copy coordinates of this area',
+        cardDeleteTitle: 'Delete area',
+        cardSizeLabel: 'Size:',
+        toastLoadingPdf: 'Loading PDF document...',
+        toastPdfLoaded: (n) => `PDF loaded (${n} ${n === 1 ? 'page' : 'pages'})`,
+        toastPdfError: 'Error opening PDF file. Please check if the file is valid.',
+        toastVertexInserted: 'New vertex inserted. Drag to position.',
+        toastEditExited: 'Edit mode closed.',
+        toastEditFinished: 'Point editing finished.',
+        toastMinVertices: 'A polygon requires at least 3 vertices.',
+        toastVertexRemoved: 'Vertex removed.',
+        toastEditStarted: (name) => `Edit mode active: drag points of "${name}".`,
+        toastAreaCreated: (name, n) => `"${name}" created with ${n} vertices.`,
+        toastAreaDuplicated: (name) => `Area "${name}" duplicated.`,
+        toastAreaDeleted: (name) => `Area "${name}" removed.`,
+        toastAreaCopied: (name) => `Coordinates of "${name}" copied!`,
+        toastGeneratingImg: 'Generating high-resolution image...',
+        toastImageSaved: (name) => `Image saved as ${name}`,
+        toastImageError: 'Error exporting page image.',
+        toastOnlyPdf: 'Please drop PDF files only.',
+        toastOriginChanged: (val) => `Origin changed to ${val === 'bottom-left' ? 'Bottom-Left (PDF)' : 'Top-Left (Web)'}`,
+        toastPageCleared: (p) => `Areas on page ${p} removed.`,
+        toastLiveCoordsOn: 'x, y labels visible on screen.',
+        toastLiveCoordsOff: 'x, y labels hidden on screen (active on export).',
+        toastJsonCopied: 'Full JSON copied to clipboard!',
+        toastJsonDownloaded: 'JSON file downloaded!',
+        toastLangChanged: 'Language: English'
+      },
+      'pt-BR': {
+        htmlLang: 'pt-BR',
+        docTitle: 'PDF Polygons — Mapeador de Coordenadas',
+        appSubtitle: 'Mapeador de Coordenadas',
+        openPdf: 'Abrir PDF',
+        noPdf: 'Nenhum PDF',
+        noFileTitle: 'Nenhum arquivo carregado',
+        prevPageTitle: 'Página Anterior',
+        nextPageTitle: 'Próxima Página',
+        pageShort: 'Pág.',
+        zoomOutTitle: 'Diminuir Zoom (-)',
+        zoomResetTitle: 'Resetar para 100%',
+        zoomInTitle: 'Aumentar Zoom (+)',
+        zoomFit: 'Ajustar',
+        zoomFitTitle: 'Ajustar à Largura',
+        drawModeTitle: 'Modo de Desenho',
+        modePolygon: 'Polígono',
+        modeRect: 'Retângulo',
+        originTitle: 'Sistema de Origem (0,0) do PDF',
+        originLabel: 'Origem:',
+        originBottomLeft: 'Inferior-Esq (Padrão PDF)',
+        originTopLeft: 'Superior-Esq (Web/Canvas)',
+        saveImage: 'Salvar Imagem',
+        copyJson: 'Copiar JSON',
+        langTitle: 'Idioma da Interface',
+        emptyTitle: 'Carregue um documento PDF',
+        emptyDesc: 'Arraste e solte um arquivo PDF aqui ou clique no botão abaixo. Todo o processamento ocorre localmente no seu navegador (100% privado).',
+        emptyCta: 'Selecionar Arquivo PDF',
+        emptyTip1Title: 'Clique',
+        emptyTip1Desc: 'Adiciona vértice',
+        emptyTip2Title: '2x Clique Área',
+        emptyTip2Desc: 'Edita os pontos',
+        emptyTip3Title: 'PNG / JPG',
+        emptyTip3Desc: 'Exporta com X,Y',
+        drawingVertices: (n) => `Desenhando (${n} ${n === 1 ? 'vértice' : 'vértices'})`,
+        undoPoint: 'Desfazer Ponto',
+        undoPointTitle: 'Atalho: Backspace',
+        closePolygon: 'Fechar Polígono',
+        closePolygonTitle: 'Atalho: Enter',
+        cancel: 'Cancelar',
+        cancelEscTitle: 'Atalho: Esc',
+        editingPrefix: 'Editando:',
+        editingHintHtml: 'Arraste vértices • <span class="text-slate-300">+</span> insere ponto • Botão dir. remove',
+        doneEditing: 'Concluir Edição',
+        doneEditingTitle: 'Atalho: Esc ou Enter',
+        sidebarTitle: 'Áreas Mapeadas',
+        sidebarSubtitle: 'Duplo clique na área para editar pontos',
+        toggleLiveCoordsTitle: 'Exibir/Ocultar etiquetas x, y na visualização em tela',
+        scopeCurrent: 'Página Atual',
+        scopeAll: 'Todas as Páginas',
+        clearPageTitle: 'Remover todos os polígonos desta página',
+        noPolygonsTitle: 'Nenhuma área desenhada ainda.',
+        noPolygonsDescHtml: 'Clique sobre o documento para marcar os vértices de um polígono e feche clicando no ponto inicial ou pressionando <kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-slate-300">Enter</kbd>.',
+        pdfSizeLabel: 'Dimensão PDF:',
+        unitLabel: 'Unidade:',
+        statusReady: 'Pronto. Carregue um PDF para iniciar o mapeamento.',
+        statusEditing: 'Modo Edição: Arraste os vértices para reposicionar, clique no "+" para inserir ponto ou Esc para sair.',
+        statusPolygon: 'Modo Polígono: Clique para marcar vértices. Duplo clique numa área existente para editar seus pontos.',
+        statusRect: 'Modo Retângulo: Clique e arraste sobre o PDF para delimitar uma área retangular.',
+        modalExportTitle: 'Exportar Página Desenhada como Imagem',
+        exportFormatLabel: 'Formato do Arquivo',
+        formatPngHint: '(Sem perda)',
+        formatJpgHint: '(Compacto)',
+        exportScaleLabel: 'Resolução de Saída',
+        scale1: '1x — Padrão (72 DPI)',
+        scale2: '2x — Alta Definição (144 DPI - Recomendado)',
+        scale3: '3x — Ultra HD / Impressão (216 DPI)',
+        includePolygons: 'Incluir polígonos e preenchimentos das áreas',
+        includeLabels: 'Incluir etiquetas com os nomes das áreas',
+        includeCoordsHtml: 'Exibir coordenadas dos pontos (<code class="font-mono text-emerald-400">x:15, y:119</code>)',
+        includeVertices: 'Destacar pontos dos vértices nos polígonos',
+        coordPrecisionLabel: 'Precisão das Coordenadas na Imagem',
+        prec0: 'Inteiro arredondado (ex: x:15, y:119)',
+        prec1: '1 casa decimal (ex: x:15.4, y:119.2)',
+        prec2: '2 casas decimais (ex: x:15.42, y:119.20)',
+        labelLayoutLabel: 'Estilo de Posicionamento',
+        layoutSmart: 'Automático sem sobreposição (com linhas guia)',
+        layoutCompact: 'Compacto próximo aos pontos',
+        downloadImage: 'Baixar Imagem',
+        modalJsonTitle: 'Coordenadas Exportadas (JSON)',
+        downloadJson: 'Baixar .json',
+        copyClipboard: 'Copiar para Área de Transferência',
+        areaPrefix: 'Área',
+        unnamedArea: 'Área sem nome',
+        copySuffix: '(cópia)',
+        cardColorTitle: 'Alterar cor da área',
+        cardNamePlaceholder: 'Nome da área...',
+        cardPageShort: 'P.',
+        cardHideTitle: 'Ocultar área',
+        cardShowTitle: 'Mostrar área',
+        cardEditActiveTitle: 'Concluir edição dos pontos',
+        cardEditTitle: 'Editar posição dos pontos (ou duplo clique na área)',
+        cardDuplicateTitle: 'Duplicar área',
+        cardCopyTitle: 'Copiar coordenadas desta área',
+        cardDeleteTitle: 'Excluir área',
+        cardSizeLabel: 'Tam:',
+        toastLoadingPdf: 'Carregando documento PDF...',
+        toastPdfLoaded: (n) => `PDF carregado (${n} ${n === 1 ? 'página' : 'páginas'})`,
+        toastPdfError: 'Erro ao abrir o arquivo PDF. Verifique se o arquivo é válido.',
+        toastVertexInserted: 'Novo vértice inserido. Arraste para posicionar.',
+        toastEditExited: 'Modo de edição encerrado.',
+        toastEditFinished: 'Edição de pontos concluída.',
+        toastMinVertices: 'O polígono precisa ter no mínimo 3 vértices.',
+        toastVertexRemoved: 'Vértice removido.',
+        toastEditStarted: (name) => `Modo de edição ativo: arraste os pontos de "${name}".`,
+        toastAreaCreated: (name, n) => `"${name}" criada com ${n} vértices.`,
+        toastAreaDuplicated: (name) => `Área "${name}" duplicada.`,
+        toastAreaDeleted: (name) => `Área "${name}" removida.`,
+        toastAreaCopied: (name) => `Coordenadas de "${name}" copiadas!`,
+        toastGeneratingImg: 'Gerando imagem em alta resolução...',
+        toastImageSaved: (name) => `Imagem salva como ${name}`,
+        toastImageError: 'Erro ao exportar imagem da página.',
+        toastOnlyPdf: 'Por favor, solte apenas arquivos no formato PDF.',
+        toastOriginChanged: (val) => `Origem alterada para ${val === 'bottom-left' ? 'Inferior-Esquerdo (PDF)' : 'Superior-Esquerdo (Web)'}`,
+        toastPageCleared: (p) => `Áreas da página ${p} removidas.`,
+        toastLiveCoordsOn: 'Etiquetas x, y visíveis na tela.',
+        toastLiveCoordsOff: 'Etiquetas x, y ocultas na tela (ativas na exportação).',
+        toastJsonCopied: 'JSON completo copiado para a área de transferência!',
+        toastJsonDownloaded: 'Arquivo JSON baixado!',
+        toastLangChanged: 'Idioma: Português (BR)'
+      },
+      'es': {
+        htmlLang: 'es',
+        docTitle: 'PDF Polygons — Mapeador de Coordenadas',
+        appSubtitle: 'Mapeador de Coordenadas',
+        openPdf: 'Abrir PDF',
+        noPdf: 'Sin PDF',
+        noFileTitle: 'Ningún archivo cargado',
+        prevPageTitle: 'Página Anterior',
+        nextPageTitle: 'Página Siguiente',
+        pageShort: 'Pág.',
+        zoomOutTitle: 'Alejar (-)',
+        zoomResetTitle: 'Restablecer al 100%',
+        zoomInTitle: 'Acercar (+)',
+        zoomFit: 'Ajustar',
+        zoomFitTitle: 'Ajustar al Ancho',
+        drawModeTitle: 'Modo de Dibujo',
+        modePolygon: 'Polígono',
+        modeRect: 'Rectángulo',
+        originTitle: 'Sistema de Origen (0,0) del PDF',
+        originLabel: 'Origen:',
+        originBottomLeft: 'Inferior-Izq (Estándar PDF)',
+        originTopLeft: 'Superior-Izq (Web/Canvas)',
+        saveImage: 'Guardar Imagen',
+        copyJson: 'Copiar JSON',
+        langTitle: 'Idioma de la Interfaz',
+        emptyTitle: 'Cargue un documento PDF',
+        emptyDesc: 'Arrastre y suelte un archivo PDF aquí o haga clic en el botón de abajo. Todo el procesamiento ocurre localmente en su navegador (100% privado).',
+        emptyCta: 'Seleccionar Archivo PDF',
+        emptyTip1Title: 'Clic',
+        emptyTip1Desc: 'Añade vértice',
+        emptyTip2Title: 'Doble clic Área',
+        emptyTip2Desc: 'Edita los puntos',
+        emptyTip3Title: 'PNG / JPG',
+        emptyTip3Desc: 'Exporta con X,Y',
+        drawingVertices: (n) => `Dibujando (${n} ${n === 1 ? 'vértice' : 'vértices'})`,
+        undoPoint: 'Deshacer Punto',
+        undoPointTitle: 'Atajo: Retroceso',
+        closePolygon: 'Cerrar Polígono',
+        closePolygonTitle: 'Atajo: Enter',
+        cancel: 'Cancelar',
+        cancelEscTitle: 'Atajo: Esc',
+        editingPrefix: 'Editando:',
+        editingHintHtml: 'Arrastre vértices • <span class="text-slate-300">+</span> inserta punto • Clic der. elimina',
+        doneEditing: 'Finalizar Edición',
+        doneEditingTitle: 'Atajo: Esc o Enter',
+        sidebarTitle: 'Áreas Mapeadas',
+        sidebarSubtitle: 'Doble clic en el área para editar puntos',
+        toggleLiveCoordsTitle: 'Mostrar/ocultar etiquetas x, y en la vista previa',
+        scopeCurrent: 'Página Actual',
+        scopeAll: 'Todas las Páginas',
+        clearPageTitle: 'Eliminar todos los polígonos de esta página',
+        noPolygonsTitle: 'Aún no hay áreas dibujadas.',
+        noPolygonsDescHtml: 'Haga clic en el documento para marcar los vértices de un polígono y ciérrelo haciendo clic en el punto inicial o presionando <kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-slate-300">Enter</kbd>.',
+        pdfSizeLabel: 'Tamaño PDF:',
+        unitLabel: 'Unidad:',
+        statusReady: 'Listo. Cargue un PDF para iniciar el mapeo.',
+        statusEditing: 'Modo Edición: Arrastre los vértices para reposicionar, clic en "+" para insertar punto o Esc para salir.',
+        statusPolygon: 'Modo Polígono: Haga clic para marcar vértices. Doble clic en un área existente para editar sus puntos.',
+        statusRect: 'Modo Rectángulo: Haga clic y arrastre sobre el PDF para delimitar un área rectangular.',
+        modalExportTitle: 'Exportar Página Dibujada como Imagen',
+        exportFormatLabel: 'Formato de Archivo',
+        formatPngHint: '(Sin pérdida)',
+        formatJpgHint: '(Compacto)',
+        exportScaleLabel: 'Resolución de Salida',
+        scale1: '1x — Estándar (72 DPI)',
+        scale2: '2x — Alta Definición (144 DPI - Recomendado)',
+        scale3: '3x — Ultra HD / Impresión (216 DPI)',
+        includePolygons: 'Incluir polígonos y rellenos de las áreas',
+        includeLabels: 'Incluir etiquetas con los nombres de las áreas',
+        includeCoordsHtml: 'Mostrar coordenadas de los puntos (<code class="font-mono text-emerald-400">x:15, y:119</code>)',
+        includeVertices: 'Resaltar marcadores de vértices en los polígonos',
+        coordPrecisionLabel: 'Precisión de Coordenadas en la Imagen',
+        prec0: 'Entero redondeado (ej: x:15, y:119)',
+        prec1: '1 decimal (ej: x:15.4, y:119.2)',
+        prec2: '2 decimales (ej: x:15.42, y:119.20)',
+        labelLayoutLabel: 'Estilo de Posicionamiento',
+        layoutSmart: 'Automático sin superposición (con líneas guía)',
+        layoutCompact: 'Compacto cerca de los puntos',
+        downloadImage: 'Descargar Imagen',
+        modalJsonTitle: 'Coordenadas Exportadas (JSON)',
+        downloadJson: 'Descargar .json',
+        copyClipboard: 'Copiar al Portapapeles',
+        areaPrefix: 'Área',
+        unnamedArea: 'Área sin nombre',
+        copySuffix: '(copia)',
+        cardColorTitle: 'Cambiar color del área',
+        cardNamePlaceholder: 'Nombre del área...',
+        cardPageShort: 'P.',
+        cardHideTitle: 'Ocultar área',
+        cardShowTitle: 'Mostrar área',
+        cardEditActiveTitle: 'Finalizar edición de puntos',
+        cardEditTitle: 'Editar posición de puntos (o doble clic en el área)',
+        cardDuplicateTitle: 'Duplicar área',
+        cardCopyTitle: 'Copiar coordenadas de esta área',
+        cardDeleteTitle: 'Eliminar área',
+        cardSizeLabel: 'Tam:',
+        toastLoadingPdf: 'Cargando documento PDF...',
+        toastPdfLoaded: (n) => `PDF cargado (${n} ${n === 1 ? 'página' : 'páginas'})`,
+        toastPdfError: 'Error al abrir el archivo PDF. Verifique que el archivo sea válido.',
+        toastVertexInserted: 'Nuevo vértice insertado. Arrastre para posicionar.',
+        toastEditExited: 'Modo de edición cerrado.',
+        toastEditFinished: 'Edición de puntos finalizada.',
+        toastMinVertices: 'El polígono necesita al menos 3 vértices.',
+        toastVertexRemoved: 'Vértice eliminado.',
+        toastEditStarted: (name) => `Modo de edición activo: arrastre los puntos de "${name}".`,
+        toastAreaCreated: (name, n) => `"${name}" creada con ${n} vértices.`,
+        toastAreaDuplicated: (name) => `Área "${name}" duplicada.`,
+        toastAreaDeleted: (name) => `Área "${name}" eliminada.`,
+        toastAreaCopied: (name) => `¡Coordenadas de "${name}" copiadas!`,
+        toastGeneratingImg: 'Generando imagen en alta resolución...',
+        toastImageSaved: (name) => `Imagen guardada como ${name}`,
+        toastImageError: 'Error al exportar la imagen de la página.',
+        toastOnlyPdf: 'Por favor, suelte solo archivos en formato PDF.',
+        toastOriginChanged: (val) => `Origen cambiado a ${val === 'bottom-left' ? 'Inferior-Izquierdo (PDF)' : 'Superior-Izquierdo (Web)'}`,
+        toastPageCleared: (p) => `Áreas de la página ${p} eliminadas.`,
+        toastLiveCoordsOn: 'Etiquetas x, y visibles en pantalla.',
+        toastLiveCoordsOff: 'Etiquetas x, y ocultas en pantalla (activas al exportar).',
+        toastJsonCopied: '¡JSON completo copiado al portapapeles!',
+        toastJsonDownloaded: '¡Archivo JSON descargado!',
+        toastLangChanged: 'Idioma: Español'
+      },
+      'fr': {
+        htmlLang: 'fr',
+        docTitle: 'PDF Polygons — Cartographe de Coordonnées',
+        appSubtitle: 'Cartographe de Coordonnées',
+        openPdf: 'Ouvrir PDF',
+        noPdf: 'Aucun PDF',
+        noFileTitle: 'Aucun fichier chargé',
+        prevPageTitle: 'Page Précédente',
+        nextPageTitle: 'Page Suivante',
+        pageShort: 'P.',
+        zoomOutTitle: 'Zoom Arrière (-)',
+        zoomResetTitle: 'Réinitialiser à 100%',
+        zoomInTitle: 'Zoom Avant (+)',
+        zoomFit: 'Ajuster',
+        zoomFitTitle: 'Ajuster à la Largeur',
+        drawModeTitle: 'Mode de Dessin',
+        modePolygon: 'Polygone',
+        modeRect: 'Rectangle',
+        originTitle: 'Origine des Coordonnées (0,0) du PDF',
+        originLabel: 'Origine :',
+        originBottomLeft: 'Bas-Gauche (Standard PDF)',
+        originTopLeft: 'Haut-Gauche (Web/Canvas)',
+        saveImage: 'Enregistrer Image',
+        copyJson: 'Copier JSON',
+        langTitle: "Langue de l'interface",
+        emptyTitle: 'Chargez un document PDF',
+        emptyDesc: 'Glissez-déposez un fichier PDF ici ou cliquez sur le bouton ci-dessous. Tout le traitement est effectué localement dans votre navigateur (100% privé).',
+        emptyCta: 'Sélectionner un Fichier PDF',
+        emptyTip1Title: 'Clic',
+        emptyTip1Desc: 'Ajoute un sommet',
+        emptyTip2Title: 'Double-clic Zone',
+        emptyTip2Desc: 'Modifie les points',
+        emptyTip3Title: 'PNG / JPG',
+        emptyTip3Desc: 'Exporte avec X,Y',
+        drawingVertices: (n) => `Dessin (${n} ${n === 1 ? 'sommet' : 'sommets'})`,
+        undoPoint: 'Annuler Point',
+        undoPointTitle: 'Raccourci : Retour arrière',
+        closePolygon: 'Fermer Polygone',
+        closePolygonTitle: 'Raccourci : Entrée',
+        cancel: 'Annuler',
+        cancelEscTitle: 'Raccourci : Échap',
+        editingPrefix: 'Édition :',
+        editingHintHtml: 'Glissez les sommets • <span class="text-slate-300">+</span> insère un point • Clic droit supprime',
+        doneEditing: "Terminer l'édition",
+        doneEditingTitle: 'Raccourci : Échap ou Entrée',
+        sidebarTitle: 'Zones Cartographiées',
+        sidebarSubtitle: 'Double-cliquez sur une zone pour modifier les points',
+        toggleLiveCoordsTitle: "Afficher/masquer les étiquettes x, y à l'écran",
+        scopeCurrent: 'Page Actuelle',
+        scopeAll: 'Toutes les Pages',
+        clearPageTitle: 'Supprimer tous les polygones de cette page',
+        noPolygonsTitle: 'Aucune zone dessinée pour le moment.',
+        noPolygonsDescHtml: 'Cliquez sur le document pour placer les sommets du polygone et fermez-le en cliquant sur le point de départ ou en appuyant sur <kbd class="px-1.5 py-0.5 bg-slate-800 rounded text-slate-300">Entrée</kbd>.',
+        pdfSizeLabel: 'Taille PDF :',
+        unitLabel: 'Unité :',
+        statusReady: 'Prêt. Chargez un PDF pour commencer la cartographie.',
+        statusEditing: 'Mode Édition : Faites glisser les sommets, cliquez sur "+" pour ajouter un point ou Échap pour quitter.',
+        statusPolygon: 'Mode Polygone : Cliquez pour placer des sommets. Double-cliquez sur une zone existante pour modifier ses points.',
+        statusRect: 'Mode Rectangle : Cliquez et faites glisser sur le PDF pour tracer une zone rectangulaire.',
+        modalExportTitle: 'Exporter la Page Dessinée en Image',
+        exportFormatLabel: 'Format du Fichier',
+        formatPngHint: '(Sans perte)',
+        formatJpgHint: '(Compact)',
+        exportScaleLabel: 'Résolution de Sortie',
+        scale1: '1x — Standard (72 DPI)',
+        scale2: '2x — Haute Définition (144 DPI - Recommandé)',
+        scale3: '3x — Ultra HD / Impression (216 DPI)',
+        includePolygons: 'Inclure les polygones et remplissages des zones',
+        includeLabels: 'Inclure les étiquettes avec les noms des zones',
+        includeCoordsHtml: 'Afficher les coordonnées des points (<code class="font-mono text-emerald-400">x:15, y:119</code>)',
+        includeVertices: 'Mettre en évidence les sommets sur les polygones',
+        coordPrecisionLabel: "Précision des Coordonnées sur l'Image",
+        prec0: 'Entier arrondi (ex : x:15, y:119)',
+        prec1: '1 décimale (ex : x:15.4, y:119.2)',
+        prec2: '2 décimales (ex : x:15.42, y:119.20)',
+        labelLayoutLabel: 'Style de Positionnement',
+        layoutSmart: 'Automatique sans chevauchement (avec lignes guides)',
+        layoutCompact: 'Compact près des points',
+        downloadImage: "Télécharger l'Image",
+        modalJsonTitle: 'Coordonnées Exportées (JSON)',
+        downloadJson: 'Télécharger .json',
+        copyClipboard: 'Copier dans le Presse-papiers',
+        areaPrefix: 'Zone',
+        unnamedArea: 'Zone sans nom',
+        copySuffix: '(copie)',
+        cardColorTitle: 'Changer la couleur de la zone',
+        cardNamePlaceholder: 'Nom de la zone...',
+        cardPageShort: 'P.',
+        cardHideTitle: 'Masquer la zone',
+        cardShowTitle: 'Afficher la zone',
+        cardEditActiveTitle: "Terminer l'édition des points",
+        cardEditTitle: 'Modifier la position des points (ou double-clic sur la zone)',
+        cardDuplicateTitle: 'Dupliquer la zone',
+        cardCopyTitle: 'Copier les coordonnées de cette zone',
+        cardDeleteTitle: 'Supprimer la zone',
+        cardSizeLabel: 'Dim :',
+        toastLoadingPdf: 'Chargement du document PDF...',
+        toastPdfLoaded: (n) => `PDF chargé (${n} ${n === 1 ? 'page' : 'pages'})`,
+        toastPdfError: "Erreur lors de l'ouverture du fichier PDF. Vérifiez que le fichier est valide.",
+        toastVertexInserted: 'Nouveau sommet inséré. Faites glisser pour positionner.',
+        toastEditExited: "Mode d'édition fermé.",
+        toastEditFinished: 'Édition des points terminée.',
+        toastMinVertices: 'Un polygone nécessite au moins 3 sommets.',
+        toastVertexRemoved: 'Sommet supprimé.',
+        toastEditStarted: (name) => `Mode d'édition actif : déplacez les points de « ${name} ».`,
+        toastAreaCreated: (name, n) => `« ${name} » créée avec ${n} sommets.`,
+        toastAreaDuplicated: (name) => `Zone « ${name} » dupliquée.`,
+        toastAreaDeleted: (name) => `Zone « ${name} » supprimée.`,
+        toastAreaCopied: (name) => `Coordonnées de « ${name} » copiées !`,
+        toastGeneratingImg: "Génération de l'image haute résolution...",
+        toastImageSaved: (name) => `Image enregistrée sous ${name}`,
+        toastImageError: "Erreur lors de l'exportation de l'image de la page.",
+        toastOnlyPdf: 'Veuillez déposer uniquement des fichiers au format PDF.',
+        toastOriginChanged: (val) => `Origine changée en ${val === 'bottom-left' ? 'Bas-Gauche (PDF)' : 'Haut-Gauche (Web)'}`,
+        toastPageCleared: (p) => `Zones de la page ${p} supprimées.`,
+        toastLiveCoordsOn: "Étiquettes x, y visibles à l'écran.",
+        toastLiveCoordsOff: "Étiquettes x, y masquées à l'écran (actives à l'exportation).",
+        toastJsonCopied: 'JSON complet copié dans le presse-papiers !',
+        toastJsonDownloaded: 'Fichier JSON téléchargé !',
+        toastLangChanged: 'Langue : Français'
+      }
+    };
+
+    const savedLang = (() => {
+      try {
+        const stored = localStorage.getItem('pdf_poly_lang');
+        return stored && I18N[stored] ? stored : 'en';
+      } catch (e) {
+        return 'en';
+      }
+    })();
+
+    // Paleta de cores vibrantes e distintas para os polígonos
+    const POLYGON_PALETTE = [
+      '#6366f1', // Indigo
+      '#10b981', // Emerald
+      '#f59e0b', // Amber
+      '#ec4899', // Pink
+      '#06b6d4', // Cyan
+      '#8b5cf6', // Violet
+      '#f97316', // Orange
+      '#14b8a6', // Teal
+      '#ef4444', // Red
+      '#84cc16'  // Lime
+    ];
+
+    // Estado global da aplicação
+    const state = {
+      lang: savedLang,
+      pdfDoc: null,
+      fileName: 'document.pdf',
+      currentPage: 1,
+      totalPages: 0,
+      scale: 1.25,
+      pageWidthPt: 0,
+      pageHeightPt: 0,
+      coordOrigin: 'bottom-left', // 'bottom-left' | 'top-left'
+      drawMode: 'polygon',        // 'polygon' | 'rect'
+
+      // Lista de polígonos finalizados:
+      // { id, page, name, color, visible, pageWidthPt, pageHeightPt, points: [{ xPt, yPtTopLeft }] }
+      polygons: [],
+      selectedPolygonId: null,
+      newlyCreatedId: null,
+
+      // Estado do modo de edição de vértices (ativado por duplo clique na área)
+      editingPolygonId: null,
+      draggingVertexIndex: -1,
+      hoveredVertexIndex: -1,
+      hoveredMidpointIndex: -1,
+      showLivePointCoords: false,
+
+      // Estado do desenho em andamento
+      currentVertices: [],
+      mousePosPt: null,
+      isDraggingRect: false,
+      rectStartPt: null,
+
+      colorIndex: 0,
+      renderTask: null
+    };
+
+    function t(key, ...args) {
+      const dict = I18N[state.lang] || I18N['en'];
+      const val = dict[key] !== undefined ? dict[key] : I18N['en'][key];
+      return typeof val === 'function' ? val(...args) : val;
+    }
+
+    // Referências completas do DOM
+    const dom = {
+      appSubtitle: document.getElementById('app-subtitle'),
+      lblOpenPdf: document.getElementById('lbl-open-pdf'),
+      pdfUpload: document.getElementById('pdf-upload'),
+      fileNameBadge: document.getElementById('file-name-badge'),
+      toolbarControls: document.getElementById('toolbar-controls'),
+      exportControls: document.getElementById('export-controls'),
+
+      btnPrevPage: document.getElementById('btn-prev-page'),
+      btnNextPage: document.getElementById('btn-next-page'),
+      lblPageShort: document.getElementById('lbl-page-short'),
+      pageNumInput: document.getElementById('page-num-input'),
+      pageCount: document.getElementById('page-count'),
+
+      btnZoomOut: document.getElementById('btn-zoom-out'),
+      btnZoomReset: document.getElementById('btn-zoom-reset'),
+      btnZoomIn: document.getElementById('btn-zoom-in'),
+      btnZoomFit: document.getElementById('btn-zoom-fit'),
+
+      drawModeGroup: document.getElementById('draw-mode-group'),
+      modePolygon: document.getElementById('mode-polygon'),
+      lblModePolygon: document.getElementById('lbl-mode-polygon'),
+      modeRect: document.getElementById('mode-rect'),
+      lblModeRect: document.getElementById('lbl-mode-rect'),
+
+      originWrapper: document.getElementById('origin-wrapper'),
+      lblOrigin: document.getElementById('lbl-origin'),
+      coordOrigin: document.getElementById('coord-origin'),
+      optOriginBl: document.getElementById('opt-origin-bl'),
+      optOriginTl: document.getElementById('opt-origin-tl'),
+
+      langWrapper: document.getElementById('lang-wrapper'),
+      languageSelect: document.getElementById('language-select'),
+
+      canvasViewport: document.getElementById('canvas-viewport'),
+      emptyState: document.getElementById('empty-state'),
+      emptyTitle: document.getElementById('empty-title'),
+      emptyDesc: document.getElementById('empty-desc'),
+      emptyCta: document.getElementById('empty-cta'),
+      emptyTip1Title: document.getElementById('empty-tip-1-title'),
+      emptyTip1Desc: document.getElementById('empty-tip-1-desc'),
+      emptyTip2Title: document.getElementById('empty-tip-2-title'),
+      emptyTip2Desc: document.getElementById('empty-tip-2-desc'),
+      emptyTip3Title: document.getElementById('empty-tip-3-title'),
+      emptyTip3Desc: document.getElementById('empty-tip-3-desc'),
+
+      canvasStack: document.getElementById('canvas-stack'),
+      pdfCanvas: document.getElementById('pdf-canvas'),
+      drawCanvas: document.getElementById('draw-canvas'),
+
+      activeDrawingBar: document.getElementById('active-drawing-bar'),
+      lblDrawingStatus: document.getElementById('lbl-drawing-status'),
+      btnUndoVertex: document.getElementById('btn-undo-vertex'),
+      btnFinishPoly: document.getElementById('btn-finish-poly'),
+      btnCancelPoly: document.getElementById('btn-cancel-poly'),
+
+      editModeBar: document.getElementById('edit-mode-bar'),
+      lblEditingPrefix: document.getElementById('lbl-editing-prefix'),
+      editingPolyName: document.getElementById('editing-poly-name'),
+      lblEditingHint: document.getElementById('lbl-editing-hint'),
+      btnExitEdit: document.getElementById('btn-exit-edit'),
+      btnToggleLiveCoords: document.getElementById('btn-toggle-live-coords'),
+
+      lblSidebarTitle: document.getElementById('lbl-sidebar-title'),
+      lblSidebarSubtitle: document.getElementById('lbl-sidebar-subtitle'),
+      polygonsList: document.getElementById('polygons-list'),
+      noPolygonsMsg: document.getElementById('no-polygons-msg'),
+      lblNoPolygonsTitle: document.getElementById('lbl-no-polygons-title'),
+      lblNoPolygonsDesc: document.getElementById('lbl-no-polygons-desc'),
+      polyCountBadge: document.getElementById('poly-count-badge'),
+      filterScope: document.getElementById('filter-scope'),
+      optScopeCurrent: document.getElementById('opt-scope-current'),
+      optScopeAll: document.getElementById('opt-scope-all'),
+      btnClearPage: document.getElementById('btn-clear-page'),
+
+      lblPdfDim: document.getElementById('lbl-pdf-dim'),
+      lblUnit: document.getElementById('lbl-unit'),
+      pdfDimensions: document.getElementById('pdf-dimensions'),
+      cursorX: document.getElementById('cursor-x'),
+      cursorY: document.getElementById('cursor-y'),
+      statusHint: document.getElementById('status-hint'),
+
+      // Modais
+      btnOpenExportImg: document.getElementById('btn-open-export-img'),
+      lblSaveImage: document.getElementById('lbl-save-image'),
+      exportImgModal: document.getElementById('export-img-modal'),
+      lblModalExportTitle: document.getElementById('lbl-modal-export-title'),
+      lblExportFormat: document.getElementById('lbl-export-format'),
+      lblFormatPngHint: document.getElementById('lbl-format-png-hint'),
+      lblFormatJpgHint: document.getElementById('lbl-format-jpg-hint'),
+      lblExportScale: document.getElementById('lbl-export-scale'),
+      optScale1: document.getElementById('opt-scale-1'),
+      optScale2: document.getElementById('opt-scale-2'),
+      optScale3: document.getElementById('opt-scale-3'),
+      lblIncludePolygons: document.getElementById('lbl-include-polygons'),
+      lblIncludeLabels: document.getElementById('lbl-include-labels'),
+      lblIncludeCoords: document.getElementById('lbl-include-coords'),
+      lblIncludeVertices: document.getElementById('lbl-include-vertices'),
+      lblCoordPrecision: document.getElementById('lbl-coord-precision'),
+      optPrec0: document.getElementById('opt-prec-0'),
+      optPrec1: document.getElementById('opt-prec-1'),
+      optPrec2: document.getElementById('opt-prec-2'),
+      lblLabelLayout: document.getElementById('lbl-label-layout'),
+      optLayoutSmart: document.getElementById('opt-layout-smart'),
+      optLayoutCompact: document.getElementById('opt-layout-compact'),
+      closeExportModal: document.getElementById('close-export-modal'),
+      cancelExportModal: document.getElementById('cancel-export-modal'),
+      confirmExportImg: document.getElementById('confirm-export-img'),
+      lblDownloadImage: document.getElementById('lbl-download-image'),
+      exportScale: document.getElementById('export-scale'),
+      exportIncludePolygons: document.getElementById('export-include-polygons'),
+      exportIncludeLabels: document.getElementById('export-include-labels'),
+      exportIncludeCoords: document.getElementById('export-include-coords'),
+      exportIncludeVertices: document.getElementById('export-include-vertices'),
+      exportCoordPrecision: document.getElementById('export-coord-precision'),
+      exportLabelLayout: document.getElementById('export-label-layout'),
+
+      btnExportJson: document.getElementById('btn-export-json'),
+      lblCopyJson: document.getElementById('lbl-copy-json'),
+      jsonModal: document.getElementById('json-modal'),
+      lblModalJsonTitle: document.getElementById('lbl-modal-json-title'),
+      closeJsonModal: document.getElementById('close-json-modal'),
+      jsonOutput: document.getElementById('json-output'),
+      btnDownloadJson: document.getElementById('btn-download-json'),
+      btnCopyJsonModal: document.getElementById('btn-copy-json-modal'),
+
+      toast: document.getElementById('toast'),
+      toastDot: document.getElementById('toast-dot'),
+      toastMsg: document.getElementById('toast-msg')
+    };
+
+    const pdfCtx = dom.pdfCanvas.getContext('2d');
+    const drawCtx = dom.drawCanvas.getContext('2d');
+
+    // =========================================================================
+    // APLICAÇÃO DINÂMICA DE IDIOMA NA INTERFACE
+    // =========================================================================
+
+    function applyTranslations() {
+      document.documentElement.lang = t('htmlLang');
+      document.title = t('docTitle');
+      dom.languageSelect.value = state.lang;
+
+      // Cabeçalho
+      dom.appSubtitle.textContent = t('appSubtitle');
+      dom.lblOpenPdf.textContent = t('openPdf');
+      if (!state.pdfDoc) {
+        dom.fileNameBadge.textContent = t('noPdf');
+        dom.fileNameBadge.title = t('noFileTitle');
+      }
+
+      dom.btnPrevPage.title = t('prevPageTitle');
+      dom.btnNextPage.title = t('nextPageTitle');
+      dom.lblPageShort.textContent = t('pageShort');
+
+      dom.btnZoomOut.title = t('zoomOutTitle');
+      dom.btnZoomReset.title = t('zoomResetTitle');
+      dom.btnZoomIn.title = t('zoomInTitle');
+      dom.btnZoomFit.textContent = t('zoomFit');
+      dom.btnZoomFit.title = t('zoomFitTitle');
+
+      dom.drawModeGroup.title = t('drawModeTitle');
+      dom.lblModePolygon.textContent = t('modePolygon');
+      dom.lblModeRect.textContent = t('modeRect');
+
+      dom.originWrapper.title = t('originTitle');
+      dom.lblOrigin.textContent = t('originLabel');
+      dom.optOriginBl.textContent = t('originBottomLeft');
+      dom.optOriginTl.textContent = t('originTopLeft');
+
+      dom.lblSaveImage.textContent = t('saveImage');
+      dom.lblCopyJson.textContent = t('copyJson');
+      dom.langWrapper.title = t('langTitle');
+
+      // Tela Inicial (Empty State)
+      dom.emptyTitle.textContent = t('emptyTitle');
+      dom.emptyDesc.textContent = t('emptyDesc');
+      dom.emptyCta.textContent = t('emptyCta');
+      dom.emptyTip1Title.textContent = t('emptyTip1Title');
+      dom.emptyTip1Desc.textContent = t('emptyTip1Desc');
+      dom.emptyTip2Title.textContent = t('emptyTip2Title');
+      dom.emptyTip2Desc.textContent = t('emptyTip2Desc');
+      dom.emptyTip3Title.textContent = t('emptyTip3Title');
+      dom.emptyTip3Desc.textContent = t('emptyTip3Desc');
+
+      // Barras flutuantes de desenho e edição
+      dom.lblDrawingStatus.textContent = t('drawingVertices', state.currentVertices.length);
+      dom.btnUndoVertex.textContent = t('undoPoint');
+      dom.btnUndoVertex.title = t('undoPointTitle');
+      dom.btnFinishPoly.textContent = t('closePolygon');
+      dom.btnFinishPoly.title = t('closePolygonTitle');
+      dom.btnCancelPoly.textContent = t('cancel');
+      dom.btnCancelPoly.title = t('cancelEscTitle');
+
+      dom.lblEditingPrefix.textContent = t('editingPrefix');
+      dom.lblEditingHint.innerHTML = t('editingHintHtml');
+      dom.btnExitEdit.textContent = t('doneEditing');
+      dom.btnExitEdit.title = t('doneEditingTitle');
+      if (state.editingPolygonId) {
+        const editPoly = state.polygons.find(p => p.id === state.editingPolygonId);
+        if (editPoly) {
+          dom.editingPolyName.textContent = editPoly.name || t('unnamedArea');
+        }
+      }
+
+      // Painel Lateral
+      dom.lblSidebarTitle.textContent = t('sidebarTitle');
+      dom.lblSidebarSubtitle.textContent = t('sidebarSubtitle');
+      dom.btnToggleLiveCoords.title = t('toggleLiveCoordsTitle');
+      dom.optScopeCurrent.textContent = t('scopeCurrent');
+      dom.optScopeAll.textContent = t('scopeAll');
+      dom.btnClearPage.title = t('clearPageTitle');
+      dom.lblNoPolygonsTitle.textContent = t('noPolygonsTitle');
+      dom.lblNoPolygonsDesc.innerHTML = t('noPolygonsDescHtml');
+      dom.lblPdfDim.textContent = t('pdfSizeLabel');
+      dom.lblUnit.textContent = t('unitLabel');
+
+      // Status inferior
+      updateStatusHint();
+
+      // Modal Exportar Imagem
+      dom.lblModalExportTitle.textContent = t('modalExportTitle');
+      dom.lblExportFormat.textContent = t('exportFormatLabel');
+      dom.lblFormatPngHint.textContent = t('formatPngHint');
+      dom.lblFormatJpgHint.textContent = t('formatJpgHint');
+      dom.lblExportScale.textContent = t('exportScaleLabel');
+      dom.optScale1.textContent = t('scale1');
+      dom.optScale2.textContent = t('scale2');
+      dom.optScale3.textContent = t('scale3');
+      dom.lblIncludePolygons.textContent = t('includePolygons');
+      dom.lblIncludeLabels.textContent = t('includeLabels');
+      dom.lblIncludeCoords.innerHTML = t('includeCoordsHtml');
+      dom.lblIncludeVertices.textContent = t('includeVertices');
+      dom.lblCoordPrecision.textContent = t('coordPrecisionLabel');
+      dom.optPrec0.textContent = t('prec0');
+      dom.optPrec1.textContent = t('prec1');
+      dom.optPrec2.textContent = t('prec2');
+      dom.lblLabelLayout.textContent = t('labelLayoutLabel');
+      dom.optLayoutSmart.textContent = t('layoutSmart');
+      dom.optLayoutCompact.textContent = t('layoutCompact');
+      dom.cancelExportModal.textContent = t('cancel');
+      dom.lblDownloadImage.textContent = t('downloadImage');
+
+      // Modal JSON
+      dom.lblModalJsonTitle.textContent = t('modalJsonTitle');
+      dom.btnDownloadJson.textContent = t('downloadJson');
+      dom.btnCopyJsonModal.textContent = t('copyClipboard');
+
+      renderPolygonsList();
+    }
+
+    // =========================================================================
+    // UTILITÁRIOS DE CONVERSÃO DE COORDENADAS E FORMATAÇÃO
+    // =========================================================================
+
+    function canvasPxToPdfPt(pxX, pxY) {
+      return {
+        xPt: pxX / state.scale,
+        yPtTopLeft: pxY / state.scale
+      };
+    }
+
+    function pdfPtToCanvasPx(xPt, yPtTopLeft) {
+      return {
+        x: xPt * state.scale,
+        y: yPtTopLeft * state.scale
+      };
+    }
+
+    function formatPointForOutput(pt, customPageHeightPt = state.pageHeightPt) {
+      const x = Number(pt.xPt.toFixed(2));
+      const rawY = state.coordOrigin === 'bottom-left'
+        ? (customPageHeightPt - pt.yPtTopLeft)
+        : pt.yPtTopLeft;
+      const y = Number(Math.max(0, rawY).toFixed(2));
+      return { x, y };
+    }
+
+    function computeBoundingBox(points, pageHeightPt = state.pageHeightPt) {
+      const xs = points.map(p => p.xPt);
+      const ysTop = points.map(p => p.yPtTopLeft);
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      const minYTop = Math.min(...ysTop);
+      const maxYTop = Math.max(...ysTop);
+
+      const width = Number((maxX - minX).toFixed(2));
+      const height = Number((maxYTop - minYTop).toFixed(2));
+      const originY = state.coordOrigin === 'bottom-left'
+        ? (pageHeightPt - maxYTop)
+        : minYTop;
+
+      return {
+        x: Number(minX.toFixed(2)),
+        y: Number(Math.max(0, originY).toFixed(2)),
+        width,
+        height
+      };
+    }
+
+    function hexToRgba(hex, alpha) {
+      const clean = hex.replace('#', '');
+      const bigint = parseInt(clean, 16);
+      const r = (bigint >> 16) & 255;
+      const g = (bigint >> 8) & 255;
+      const b = bigint & 255;
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function copyTextToClipboard(text) {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+      } catch (err) {
+        console.error('Copy failed:', err);
+      }
+      document.body.removeChild(textarea);
+    }
+
+    let toastTimer = null;
+    function showToast(message, type = 'success') {
+      dom.toastMsg.textContent = message;
+      dom.toastDot.className = `w-2 h-2 rounded-full ${
+        type === 'error' ? 'bg-rose-400' : type === 'info' ? 'bg-indigo-400' : 'bg-emerald-400'
+      }`;
+      dom.toast.classList.remove('opacity-0', 'translate-y-2');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        dom.toast.classList.add('opacity-0', 'translate-y-2');
+      }, 2600);
+    }
+
+    // =========================================================================
+    // CARREGAMENTO E RENDERIZAÇÃO DO DOCUMENTO PDF (PDF.JS)
+    // =========================================================================
+
+    async function loadPdfFromArrayBuffer(arrayBuffer, fileName) {
+      try {
+        showToast(t('toastLoadingPdf'), 'info');
+        const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+        state.pdfDoc = await loadingTask.promise;
+        state.fileName = fileName || 'document.pdf';
+        state.totalPages = state.pdfDoc.numPages;
+        state.currentPage = 1;
+        state.polygons = [];
+        state.currentVertices = [];
+        state.selectedPolygonId = null;
+        state.editingPolygonId = null;
+        state.draggingVertexIndex = -1;
+        updateEditModeBar();
+
+        dom.fileNameBadge.textContent = state.fileName;
+        dom.fileNameBadge.title = state.fileName;
+        dom.pageCount.textContent = state.totalPages;
+        dom.pageNumInput.max = state.totalPages;
+        dom.toolbarControls.classList.remove('opacity-50', 'pointer-events-none');
+        dom.exportControls.classList.remove('opacity-50', 'pointer-events-none');
+        dom.emptyState.classList.add('hidden');
+        dom.canvasStack.classList.remove('hidden');
+
+        await fitPageToViewport();
+        renderPolygonsList();
+        showToast(t('toastPdfLoaded', state.totalPages));
+      } catch (err) {
+        console.error(err);
+        showToast(t('toastPdfError'), 'error');
+      }
+    }
+
+    async function renderCurrentPage() {
+      if (!state.pdfDoc) return;
+
+      if (state.renderTask) {
+        try {
+          state.renderTask.cancel();
+        } catch (e) {
+          // Ignore previous cancellation
+        }
+      }
+
+      const page = await state.pdfDoc.getPage(state.currentPage);
+      const baseViewport = page.getViewport({ scale: 1.0 });
+      state.pageWidthPt = baseViewport.width;
+      state.pageHeightPt = baseViewport.height;
+
+      const viewport = page.getViewport({ scale: state.scale });
+      const width = Math.round(viewport.width);
+      const height = Math.round(viewport.height);
+
+      dom.pdfCanvas.width = width;
+      dom.pdfCanvas.height = height;
+      dom.drawCanvas.width = width;
+      dom.drawCanvas.height = height;
+      dom.canvasStack.style.width = `${width}px`;
+      dom.canvasStack.style.height = `${height}px`;
+
+      dom.pageNumInput.value = state.currentPage;
+      dom.btnPrevPage.disabled = state.currentPage <= 1;
+      dom.btnNextPage.disabled = state.currentPage >= state.totalPages;
+      dom.btnZoomReset.textContent = `${Math.round(state.scale * 100)}%`;
+      dom.pdfDimensions.textContent = `${state.pageWidthPt.toFixed(1)} × ${state.pageHeightPt.toFixed(1)} pt`;
+      updateStatusHint();
+
+      const renderContext = {
+        canvasContext: pdfCtx,
+        viewport: viewport
+      };
+
+      state.renderTask = page.render(renderContext);
+      try {
+        await state.renderTask.promise;
+      } catch (err) {
+        if (err && err.name !== 'RenderingCancelledException') {
+          console.error(err);
+        }
+      }
+
+      redrawOverlay();
+    }
+
+    async function fitPageToViewport() {
+      if (!state.pdfDoc) return;
+      const page = await state.pdfDoc.getPage(state.currentPage);
+      const baseViewport = page.getViewport({ scale: 1.0 });
+      const availableWidth = Math.max(300, dom.canvasViewport.clientWidth - 64);
+      const computedScale = Math.min(2.2, Math.max(0.4, availableWidth / baseViewport.width));
+      state.scale = Number(computedScale.toFixed(2));
+      await renderCurrentPage();
+    }
+
+    // =========================================================================
+    // RENDERIZAÇÃO DO OVERLAY (POLÍGONOS, VÉRTICES, EDIÇÃO E ETIQUETAS)
+    // =========================================================================
+
+    function redrawOverlay() {
+      const w = dom.drawCanvas.width;
+      const h = dom.drawCanvas.height;
+      drawCtx.clearRect(0, 0, w, h);
+
+      // 1. Desenhar polígonos finalizados e visíveis da página atual
+      const pagePolys = state.polygons.filter(p => p.page === state.currentPage && p.visible !== false);
+      const layoutPlan = (state.showLivePointCoords || state.editingPolygonId)
+        ? computeSmartLabelLayout(drawCtx, pagePolys, state.scale, {
+            includeLabels: true,
+            includePointCoords: true,
+            coordPrecision: 0,
+            layoutMode: 'smart'
+          })
+        : null;
+
+      for (const poly of pagePolys) {
+        const isSelected = poly.id === state.selectedPolygonId;
+        const isEditing = poly.id === state.editingPolygonId;
+        drawPolygonOnContext(drawCtx, poly, state.scale, {
+          isSelected,
+          isEditing,
+          hoveredVertexIndex: isEditing ? state.hoveredVertexIndex : -1,
+          hoveredMidpointIndex: isEditing ? state.hoveredMidpointIndex : -1,
+          includePolygons: true,
+          includeLabels: true,
+          includeVertices: true,
+          includePointCoords: state.showLivePointCoords || isEditing,
+          coordPrecision: 0,
+          layoutPlan: layoutPlan ? layoutPlan.byPolyId[poly.id] : null
+        });
+      }
+
+      // 2. Desenhar polígono em construção (Modo Polígono Livre)
+      if (state.drawMode === 'polygon' && state.currentVertices.length > 0) {
+        const ptsPx = state.currentVertices.map(v => pdfPtToCanvasPx(v.xPt, v.yPtTopLeft));
+        const activeColor = POLYGON_PALETTE[state.colorIndex % POLYGON_PALETTE.length];
+
+        drawCtx.save();
+        drawCtx.beginPath();
+        drawCtx.moveTo(ptsPx[0].x, ptsPx[0].y);
+        for (let i = 1; i < ptsPx.length; i++) {
+          drawCtx.lineTo(ptsPx[i].x, ptsPx[i].y);
+        }
+
+        if (state.mousePosPt) {
+          const cursorPx = pdfPtToCanvasPx(state.mousePosPt.xPt, state.mousePosPt.yPtTopLeft);
+          drawCtx.lineTo(cursorPx.x, cursorPx.y);
+        }
+
+        drawCtx.strokeStyle = activeColor;
+        drawCtx.lineWidth = 2;
+        drawCtx.setLineDash([6, 4]);
+        drawCtx.stroke();
+        drawCtx.setLineDash([]);
+
+        if (ptsPx.length >= 2) {
+          drawCtx.fillStyle = hexToRgba(activeColor, 0.14);
+          drawCtx.fill();
+        }
+
+        ptsPx.forEach((pt, idx) => {
+          drawCtx.beginPath();
+          const radius = idx === 0 ? 6 : 4.5;
+          drawCtx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+          drawCtx.fillStyle = idx === 0 ? '#ffffff' : activeColor;
+          drawCtx.fill();
+          drawCtx.lineWidth = 2;
+          drawCtx.strokeStyle = activeColor;
+          drawCtx.stroke();
+        });
+
+        if (ptsPx.length >= 3 && state.mousePosPt) {
+          const cursorPx = pdfPtToCanvasPx(state.mousePosPt.xPt, state.mousePosPt.yPtTopLeft);
+          const dist = Math.hypot(cursorPx.x - ptsPx[0].x, cursorPx.y - ptsPx[0].y);
+          if (dist <= 12) {
+            drawCtx.beginPath();
+            drawCtx.arc(ptsPx[0].x, ptsPx[0].y, 11, 0, Math.PI * 2);
+            drawCtx.strokeStyle = '#10b981';
+            drawCtx.lineWidth = 2.5;
+            drawCtx.stroke();
+          }
+        }
+        drawCtx.restore();
+      }
+
+      // 3. Desenhar prévia de retângulo durante arraste (Modo Retângulo)
+      if (state.drawMode === 'rect' && state.isDraggingRect && state.rectStartPt && state.mousePosPt) {
+        const p1 = pdfPtToCanvasPx(state.rectStartPt.xPt, state.rectStartPt.yPtTopLeft);
+        const p2 = pdfPtToCanvasPx(state.mousePosPt.xPt, state.mousePosPt.yPtTopLeft);
+        const activeColor = POLYGON_PALETTE[state.colorIndex % POLYGON_PALETTE.length];
+
+        const rx = Math.min(p1.x, p2.x);
+        const ry = Math.min(p1.y, p2.y);
+        const rw = Math.abs(p2.x - p1.x);
+        const rh = Math.abs(p2.y - p1.y);
+
+        drawCtx.save();
+        drawCtx.fillStyle = hexToRgba(activeColor, 0.2);
+        drawCtx.strokeStyle = activeColor;
+        drawCtx.lineWidth = 2;
+        drawCtx.setLineDash([5, 3]);
+        drawCtx.fillRect(rx, ry, rw, rh);
+        drawCtx.strokeRect(rx, ry, rw, rh);
+        drawCtx.restore();
+      }
+    }
+
+    // =========================================================================
+    // MOTOR INTELIGENTE ANTI-SOBREPOSIÇÃO E LINHAS INDICATIVAS (LEADER LINES)
+    // =========================================================================
+
+    function rectsOverlapArea(a, b, margin = 0) {
+      const ax1 = a.x - margin;
+      const ay1 = a.y - margin;
+      const ax2 = a.x + a.w + margin;
+      const ay2 = a.y + a.h + margin;
+
+      const bx1 = b.x;
+      const by1 = b.y;
+      const bx2 = b.x + b.w;
+      const by2 = b.y + b.h;
+
+      const ox = Math.max(0, Math.min(ax2, bx2) - Math.max(ax1, bx1));
+      const oy = Math.max(0, Math.min(ay2, by2) - Math.max(ay1, by1));
+      return ox * oy;
+    }
+
+    function computePolygonOverlapPenalty(rect, allPolysPts, ownPolyIdx) {
+      let penalty = 0;
+      const sampleCols = 4;
+      const sampleRows = 3;
+
+      for (let pIdx = 0; pIdx < allPolysPts.length; pIdx++) {
+        const polyPts = allPolysPts[pIdx];
+        if (!polyPts || polyPts.length < 3) continue;
+
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (let i = 0; i < polyPts.length; i++) {
+          if (polyPts[i].x < minX) minX = polyPts[i].x;
+          if (polyPts[i].x > maxX) maxX = polyPts[i].x;
+          if (polyPts[i].y < minY) minY = polyPts[i].y;
+          if (polyPts[i].y > maxY) maxY = polyPts[i].y;
+        }
+
+        if (rect.x + rect.w < minX || rect.x > maxX || rect.y + rect.h < minY || rect.y > maxY) {
+          continue;
+        }
+
+        const weight = pIdx === ownPolyIdx ? 1.15 : 1.0;
+        let hits = 0;
+
+        for (let r = 0; r <= sampleRows; r++) {
+          const sy = rect.y + (rect.h * r) / sampleRows;
+          for (let c = 0; c <= sampleCols; c++) {
+            const sx = rect.x + (rect.w * c) / sampleCols;
+            if (isPointInPolygonPx({ x: sx, y: sy }, polyPts.map(pt => ({ xPt: pt.x, yPtTopLeft: pt.y })), 1)) {
+              hits++;
+            }
+          }
+        }
+
+        for (let i = 0; i < polyPts.length; i++) {
+          const a = polyPts[i];
+          const b = polyPts[(i + 1) % polyPts.length];
+          for (let t = 0; t <= 4; t++) {
+            const mx = a.x + (b.x - a.x) * (t / 4);
+            const my = a.y + (b.y - a.y) * (t / 4);
+            if (mx >= rect.x - 2 && mx <= rect.x + rect.w + 2 && my >= rect.y - 2 && my <= rect.y + rect.h + 2) {
+              hits += 0.6;
+            }
+          }
+        }
+
+        penalty += hits * 190 * weight;
+      }
+
+      return penalty;
+    }
+
+    function closestPointOnRect(px, py, rect) {
+      const cx = Math.max(rect.x, Math.min(px, rect.x + rect.w));
+      const cy = Math.max(rect.y, Math.min(py, rect.y + rect.h));
+      return { x: cx, y: cy };
+    }
+
+    function closestPointOnPolygonEdge(targetPt, polyPts) {
+      let bestPt = { x: polyPts[0].x, y: polyPts[0].y };
+      let bestDist = Infinity;
+
+      for (let i = 0; i < polyPts.length; i++) {
+        const a = polyPts[i];
+        const b = polyPts[(i + 1) % polyPts.length];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const lenSq = dx * dx + dy * dy;
+        let t = 0;
+        if (lenSq > 0) {
+          t = Math.max(0, Math.min(1, ((targetPt.x - a.x) * dx + (targetPt.y - a.y) * dy) / lenSq));
+        }
+        const projX = a.x + t * dx;
+        const projY = a.y + t * dy;
+        const dist = Math.hypot(targetPt.x - projX, targetPt.y - projY);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestPt = { x: projX, y: projY };
+        }
+      }
+      return bestPt;
+    }
+
+    function computeSmartLabelLayout(ctx, polys, renderScale, options = {}) {
+      const {
+        includeLabels = true,
+        includePointCoords = true,
+        coordPrecision = 0,
+        layoutMode = 'smart'
+      } = options;
+
+      const canvasW = ctx.canvas.width;
+      const canvasH = ctx.canvas.height;
+      const pageMargin = 6;
+      const byPolyId = {};
+
+      if (!polys || polys.length === 0) {
+        return { byPolyId };
+      }
+
+      const allPolysPts = polys.map(poly =>
+        (poly.points || []).map(p => ({
+          x: p.xPt * renderScale,
+          y: p.yPtTopLeft * renderScale
+        }))
+      );
+
+      const allVerticesPx = [];
+      allPolysPts.forEach(pts => pts.forEach(pt => allVerticesPx.push(pt)));
+
+      let minNeighborDist = Infinity;
+      for (let i = 0; i < allVerticesPx.length; i++) {
+        for (let j = i + 1; j < allVerticesPx.length; j++) {
+          const d = Math.hypot(allVerticesPx[i].x - allVerticesPx[j].x, allVerticesPx[i].y - allVerticesPx[j].y);
+          if (d < minNeighborDist) minNeighborDist = d;
+        }
+      }
+
+      let densityFactor = 1.0;
+      if (allVerticesPx.length > 18 || minNeighborDist < 36 * renderScale) {
+        densityFactor = 0.78;
+      } else if (allVerticesPx.length > 10 || minNeighborDist < 58 * renderScale) {
+        densityFactor = 0.88;
+      }
+
+      const baseCoordFont = Math.max(8, Math.round(10.5 * Math.min(renderScale, 1.7) * densityFactor));
+      const baseNameFont = Math.max(9, Math.round(11.5 * Math.min(renderScale, 1.7) * Math.max(0.85, densityFactor)));
+
+      const placedBoxes = [];
+      const vertexAvoidBoxes = allVerticesPx.map(v => ({
+        x: v.x - 5,
+        y: v.y - 5,
+        w: 10,
+        h: 10
+      }));
+
+      const tasks = [];
+
+      polys.forEach((poly, polyIdx) => {
+        byPolyId[poly.id] = {
+          nameLabel: null,
+          coordLabels: []
+        };
+
+        const pts = allPolysPts[polyIdx];
+        if (!pts || pts.length < 3) return;
+
+        let cx = 0, cy = 0;
+        pts.forEach(p => { cx += p.x; cy += p.y; });
+        cx /= pts.length;
+        cy /= pts.length;
+
+        if (includeLabels && poly.name) {
+          ctx.font = `700 ${baseNameFont}px Inter, sans-serif`;
+          const textW = ctx.measureText(poly.name).width;
+          const padX = Math.max(5, Math.round(7 * densityFactor * Math.min(renderScale, 1.4)));
+          const padY = Math.max(3, Math.round(4 * densityFactor * Math.min(renderScale, 1.4)));
+          const boxW = textW + padX * 2;
+          const boxH = baseNameFont + padY * 2;
+
+          let topPt = pts[0];
+          pts.forEach(p => {
+            if (p.y < topPt.y || (Math.abs(p.y - topPt.y) < 4 && p.x < topPt.x)) {
+              topPt = p;
+            }
+          });
+
+          tasks.push({
+            kind: 'name',
+            polyId: poly.id,
+            polyIdx,
+            color: poly.color,
+            text: poly.name,
+            font: `700 ${baseNameFont}px Inter, sans-serif`,
+            padX,
+            padY,
+            boxW,
+            boxH,
+            anchor: topPt,
+            centroid: { x: cx, y: cy },
+            polyPts: pts
+          });
+        }
+
+        if (includePointCoords) {
+          const pageH = poly.pageHeightPt || state.pageHeightPt;
+          ctx.font = `700 ${baseCoordFont}px "JetBrains Mono", monospace`;
+          const padX = Math.max(4, Math.round(5.5 * densityFactor * Math.min(renderScale, 1.4)));
+          const padY = Math.max(2, Math.round(2.8 * densityFactor * Math.min(renderScale, 1.4)));
+
+          pts.forEach((pt, vIdx) => {
+            const formatted = formatPointForOutput(poly.points[vIdx], pageH);
+            const xStr = coordPrecision === 0 ? Math.round(formatted.x) : formatted.x.toFixed(coordPrecision);
+            const yStr = coordPrecision === 0 ? Math.round(formatted.y) : formatted.y.toFixed(coordPrecision);
+            const coordText = `x:${xStr}, y:${yStr}`;
+            const textW = ctx.measureText(coordText).width;
+            const boxW = textW + padX * 2;
+            const boxH = baseCoordFont + padY * 2;
+
+            tasks.push({
+              kind: 'coord',
+              polyId: poly.id,
+              polyIdx,
+              vertexIdx: vIdx,
+              color: poly.color,
+              text: coordText,
+              font: `700 ${baseCoordFont}px "JetBrains Mono", monospace`,
+              padX,
+              padY,
+              boxW,
+              boxH,
+              anchor: pt,
+              centroid: { x: cx, y: cy },
+              polyPts: pts
+            });
+          });
+        }
+      });
+
+      tasks.forEach((task) => {
+        const { anchor, centroid, boxW, boxH, polyIdx, polyPts, kind } = task;
+
+        let outDx = anchor.x - centroid.x;
+        let outDy = anchor.y - centroid.y;
+        const outLen = Math.hypot(outDx, outDy);
+        if (outLen > 0.001) {
+          outDx /= outLen;
+          outDy /= outLen;
+        } else {
+          outDx = 0;
+          outDy = -1;
+        }
+        const preferredAngle = Math.atan2(outDy, outDx);
+
+        if (layoutMode === 'compact') {
+          const offset = Math.round(6 * Math.min(renderScale, 1.4));
+          let bx = anchor.x + offset;
+          let by = anchor.y - boxH - offset;
+          if (bx + boxW > canvasW - pageMargin) bx = Math.max(pageMargin, anchor.x - boxW - offset);
+          if (by < pageMargin) by = Math.min(canvasH - boxH - pageMargin, anchor.y + offset);
+
+          const rect = { x: bx, y: by, w: boxW, h: boxH };
+          placedBoxes.push(rect);
+          const resultObj = {
+            ...task,
+            rect,
+            leaderStart: anchor,
+            leaderEnd: closestPointOnRect(anchor.x, anchor.y, rect),
+            drawLeader: false
+          };
+          if (kind === 'name') byPolyId[task.polyId].nameLabel = resultObj;
+          else byPolyId[task.polyId].coordLabels[task.vertexIdx] = resultObj;
+          return;
+        }
+
+        const baseStep = Math.max(12, 14 * Math.min(renderScale, 1.5));
+        const radii = [
+          baseStep * 0.9,
+          baseStep * 1.7,
+          baseStep * 2.6,
+          baseStep * 3.7,
+          baseStep * 5.0,
+          baseStep * 6.5,
+          baseStep * 8.2,
+          baseStep * 10.5
+        ];
+        const angleSteps = 24;
+
+        let bestCandidate = null;
+        let bestScore = Infinity;
+
+        for (let rIdx = 0; rIdx < radii.length; rIdx++) {
+          const radius = radii[rIdx];
+          for (let aIdx = 0; aIdx < angleSteps; aIdx++) {
+            const angle = preferredAngle + (aIdx * Math.PI * 2) / angleSteps;
+            const dirX = Math.cos(angle);
+            const dirY = Math.sin(angle);
+
+            const centerOffsetX = dirX * (radius + boxW * 0.48);
+            const centerOffsetY = dirY * (radius + boxH * 0.48);
+
+            let candX = anchor.x + centerOffsetX - boxW * 0.5;
+            let candY = anchor.y + centerOffsetY - boxH * 0.5;
+
+            candX = Math.max(pageMargin, Math.min(canvasW - boxW - pageMargin, candX));
+            candY = Math.max(pageMargin, Math.min(canvasH - boxH - pageMargin, candY));
+
+            const rect = { x: candX, y: candY, w: boxW, h: boxH };
+
+            let labelOverlapPenalty = 0;
+            for (let b = 0; b < placedBoxes.length; b++) {
+              const area = rectsOverlapArea(rect, placedBoxes[b], 4);
+              if (area > 0) {
+                labelOverlapPenalty += 25000 + area * 60;
+              }
+            }
+
+            let vertexPenalty = 0;
+            for (let v = 0; v < vertexAvoidBoxes.length; v++) {
+              const vArea = rectsOverlapArea(rect, vertexAvoidBoxes[v], 2);
+              if (vArea > 0) {
+                vertexPenalty += 6000 + vArea * 20;
+              }
+            }
+
+            const polyPenalty = computePolygonOverlapPenalty(rect, allPolysPts, polyIdx);
+
+            const edgeTarget = closestPointOnRect(anchor.x, anchor.y, rect);
+            const dist = Math.hypot(edgeTarget.x - anchor.x, edgeTarget.y - anchor.y);
+            let angleDiff = Math.abs(Math.atan2(Math.sin(angle - preferredAngle), Math.cos(angle - preferredAngle)));
+            const distancePenalty = dist * 2.4 + angleDiff * 28;
+
+            const totalScore = labelOverlapPenalty + vertexPenalty + polyPenalty + distancePenalty;
+
+            if (totalScore < bestScore) {
+              bestScore = totalScore;
+              bestCandidate = { rect, dist };
+            }
+          }
+
+          if (bestCandidate && bestScore < 260) {
+            break;
+          }
+        }
+
+        const chosenRect = bestCandidate.rect;
+        placedBoxes.push(chosenRect);
+
+        const leaderStart = kind === 'name'
+          ? closestPointOnPolygonEdge({ x: chosenRect.x + chosenRect.w / 2, y: chosenRect.y + chosenRect.h / 2 }, polyPts)
+          : anchor;
+        const leaderEnd = closestPointOnRect(leaderStart.x, leaderStart.y, chosenRect);
+        const leaderDist = Math.hypot(leaderEnd.x - leaderStart.x, leaderEnd.y - leaderStart.y);
+
+        const resultObj = {
+          ...task,
+          rect: chosenRect,
+          leaderStart,
+          leaderEnd,
+          drawLeader: leaderDist > 5
+        };
+
+        if (kind === 'name') {
+          byPolyId[task.polyId].nameLabel = resultObj;
+        } else {
+          byPolyId[task.polyId].coordLabels[task.vertexIdx] = resultObj;
+        }
+      });
+
+      return { byPolyId };
+    }
+
+    function drawLeaderLineAndBadge(ctx, item, renderScale) {
+      if (!item || !item.rect) return;
+      const { rect, leaderStart, leaderEnd, drawLeader, color, text, font, padX } = item;
+
+      ctx.save();
+
+      if (drawLeader && leaderStart && leaderEnd) {
+        const lineWidth = Math.max(1.2, 1.35 * Math.min(renderScale, 1.5));
+
+        ctx.beginPath();
+        ctx.moveTo(leaderStart.x, leaderStart.y);
+        ctx.lineTo(leaderEnd.x, leaderEnd.y);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.lineWidth = lineWidth + 1.8;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(leaderStart.x, leaderStart.y);
+        ctx.lineTo(leaderEnd.x, leaderEnd.y);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lineWidth;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(leaderStart.x, leaderStart.y, Math.max(2.3, lineWidth * 1.6), 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+      }
+
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetY = 1;
+      ctx.fillStyle = color;
+      roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, 4);
+      ctx.fill();
+
+      ctx.shadowColor = 'transparent';
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, 4);
+      ctx.stroke();
+
+      ctx.font = font;
+      ctx.fillStyle = '#ffffff';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, rect.x + padX, rect.y + rect.h / 2 + 0.5);
+
+      ctx.restore();
+    }
+
+    function drawPolygonOnContext(ctx, poly, renderScale, options = {}) {
+      const {
+        isSelected = false,
+        isEditing = false,
+        hoveredVertexIndex = -1,
+        hoveredMidpointIndex = -1,
+        includePolygons = true,
+        includeLabels = true,
+        includeVertices = true,
+        includePointCoords = false,
+        coordPrecision = 0,
+        layoutPlan = null
+      } = options;
+
+      if (!poly.points || poly.points.length < 3) return;
+
+      const pts = poly.points.map(p => ({
+        x: p.xPt * renderScale,
+        y: p.yPtTopLeft * renderScale
+      }));
+
+      ctx.save();
+
+      if (includePolygons || isEditing) {
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i].x, pts[i].y);
+        }
+        ctx.closePath();
+
+        ctx.fillStyle = hexToRgba(poly.color, isEditing ? 0.30 : isSelected ? 0.34 : 0.22);
+        ctx.fill();
+
+        ctx.lineWidth = isEditing ? 2.5 : isSelected ? 3 : 2;
+        ctx.strokeStyle = poly.color;
+        ctx.lineJoin = 'round';
+        if (isEditing) ctx.setLineDash([6, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      if (isEditing) {
+        for (let i = 0; i < pts.length; i++) {
+          const p1 = pts[i];
+          const p2 = pts[(i + 1) % pts.length];
+          const mx = (p1.x + p2.x) / 2;
+          const my = (p1.y + p2.y) / 2;
+          const isMidHover = i === hoveredMidpointIndex;
+
+          ctx.beginPath();
+          ctx.arc(mx, my, isMidHover ? 6 : 4.5, 0, Math.PI * 2);
+          ctx.fillStyle = isMidHover ? poly.color : 'rgba(15, 23, 42, 0.85)';
+          ctx.fill();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(mx - 2.2, my);
+          ctx.lineTo(mx + 2.2, my);
+          ctx.moveTo(mx, my - 2.2);
+          ctx.lineTo(mx, my + 2.2);
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+      }
+
+      if (includeVertices || isEditing) {
+        pts.forEach((pt, idx) => {
+          const isVertHover = isEditing && idx === hoveredVertexIndex;
+          const baseRadius = isEditing
+            ? (isVertHover ? 8 : 6.5)
+            : (isSelected ? 4.5 : Math.max(3.5, 3.2 * Math.min(renderScale, 1.4)));
+
+          if (isEditing) {
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, baseRadius + 3.5, 0, Math.PI * 2);
+            ctx.fillStyle = hexToRgba(poly.color, isVertHover ? 0.42 : 0.22);
+            ctx.fill();
+          }
+
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, baseRadius, 0, Math.PI * 2);
+          ctx.fillStyle = isEditing
+            ? (isVertHover ? '#ffffff' : poly.color)
+            : (includePointCoords ? poly.color : '#ffffff');
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = isEditing
+            ? '#ffffff'
+            : (includePointCoords ? '#ffffff' : poly.color);
+          ctx.stroke();
+        });
+      }
+
+      const activePlan = layoutPlan || ((includeLabels || includePointCoords)
+        ? computeSmartLabelLayout(ctx, [poly], renderScale, {
+            includeLabels,
+            includePointCoords,
+            coordPrecision,
+            layoutMode: 'smart'
+          }).byPolyId[poly.id]
+        : null);
+
+      if (includePointCoords && activePlan && activePlan.coordLabels) {
+        activePlan.coordLabels.forEach((coordItem) => {
+          drawLeaderLineAndBadge(ctx, coordItem, renderScale);
+        });
+      }
+
+      if (includeLabels && poly.name && activePlan && activePlan.nameLabel) {
+        drawLeaderLineAndBadge(ctx, activePlan.nameLabel, renderScale);
+      }
+
+      ctx.restore();
+    }
+
+    function roundRectPath(ctx, x, y, width, height, radius) {
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.lineTo(x + width - radius, y);
+      ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+      ctx.lineTo(x + width, y + height - radius);
+      ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+      ctx.lineTo(x + radius, y + height);
+      ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+      ctx.lineTo(x, y + radius);
+      ctx.quadraticCurveTo(x, y, x + radius, y);
+      ctx.closePath();
+    }
+
+    // =========================================================================
+    // INTERAÇÃO DO MOUSE / TOQUE NO CANVAS & MODO DE EDIÇÃO DE PONTOS
+    // =========================================================================
+
+    function isPointInPolygonPx(px, polyPoints, scale) {
+      let inside = false;
+      for (let i = 0, j = polyPoints.length - 1; i < polyPoints.length; j = i++) {
+        const xi = polyPoints[i].xPt * scale;
+        const yi = polyPoints[i].yPtTopLeft * scale;
+        const xj = polyPoints[j].xPt * scale;
+        const yj = polyPoints[j].yPtTopLeft * scale;
+
+        const intersect = ((yi > px.y) !== (yj > px.y)) &&
+          (px.x < ((xj - xi) * (px.y - yi)) / ((yj - yi) || 1e-7) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    function findPolygonAtPdfPoint(pt) {
+      const clickPx = pdfPtToCanvasPx(pt.xPt, pt.yPtTopLeft);
+      const pagePolys = state.polygons.filter(p => p.page === state.currentPage && p.visible !== false);
+      for (let i = pagePolys.length - 1; i >= 0; i--) {
+        if (isPointInPolygonPx(clickPx, pagePolys[i].points, state.scale)) {
+          return pagePolys[i];
+        }
+      }
+      return null;
+    }
+
+    function hitTestPolygonVertex(poly, pt, tolerancePx = 11) {
+      const cursorPx = pdfPtToCanvasPx(pt.xPt, pt.yPtTopLeft);
+      for (let i = 0; i < poly.points.length; i++) {
+        const vPx = pdfPtToCanvasPx(poly.points[i].xPt, poly.points[i].yPtTopLeft);
+        if (Math.hypot(cursorPx.x - vPx.x, cursorPx.y - vPx.y) <= tolerancePx) {
+          return i;
+        }
+      }
+      return -1;
+    }
+
+    function hitTestPolygonMidpoint(poly, pt, tolerancePx = 9) {
+      const cursorPx = pdfPtToCanvasPx(pt.xPt, pt.yPtTopLeft);
+      const pts = poly.points;
+      for (let i = 0; i < pts.length; i++) {
+        const p1 = pdfPtToCanvasPx(pts[i].xPt, pts[i].yPtTopLeft);
+        const p2 = pdfPtToCanvasPx(pts[(i + 1) % pts.length].xPt, pts[(i + 1) % pts.length].yPtTopLeft);
+        const mx = (p1.x + p2.x) / 2;
+        const my = (p1.y + p2.y) / 2;
+        if (Math.hypot(cursorPx.x - mx, cursorPx.y - my) <= tolerancePx) {
+          return i;
+        }
+      }
+      return -1;
+    }
+
+    function enterEditMode(polyId) {
+      const poly = state.polygons.find(p => p.id === polyId);
+      if (!poly) return;
+      cancelCurrentPolygon();
+      poly.visible = true;
+      state.editingPolygonId = polyId;
+      state.selectedPolygonId = polyId;
+      state.draggingVertexIndex = -1;
+      state.hoveredVertexIndex = -1;
+      state.hoveredMidpointIndex = -1;
+      updateEditModeBar();
+      updateStatusHint();
+      redrawOverlay();
+      renderPolygonsList();
+    }
+
+    function exitEditMode() {
+      if (!state.editingPolygonId) return;
+      state.editingPolygonId = null;
+      state.draggingVertexIndex = -1;
+      state.hoveredVertexIndex = -1;
+      state.hoveredMidpointIndex = -1;
+      dom.drawCanvas.style.cursor = 'crosshair';
+      updateEditModeBar();
+      updateStatusHint();
+      redrawOverlay();
+      renderPolygonsList();
+    }
+
+    function updateEditModeBar() {
+      if (state.editingPolygonId) {
+        const poly = state.polygons.find(p => p.id === state.editingPolygonId);
+        if (poly) {
+          dom.editingPolyName.textContent = poly.name || t('unnamedArea');
+          dom.editModeBar.classList.remove('hidden');
+          return;
+        }
+      }
+      dom.editModeBar.classList.add('hidden');
+    }
+
+    function getPointerPdfCoords(evt) {
+      const rect = dom.drawCanvas.getBoundingClientRect();
+      const clientX = evt.touches && evt.touches.length ? evt.touches[0].clientX : evt.clientX;
+      const clientY = evt.touches && evt.touches.length ? evt.touches[0].clientY : evt.clientY;
+      const pxX = Math.max(0, Math.min(rect.width, clientX - rect.left));
+      const pxY = Math.max(0, Math.min(rect.height, clientY - rect.top));
+      return canvasPxToPdfPt(pxX, pxY);
+    }
+
+    dom.drawCanvas.addEventListener('mousemove', (e) => {
+      if (!state.pdfDoc) return;
+      const pt = getPointerPdfCoords(e);
+      state.mousePosPt = pt;
+
+      const formatted = formatPointForOutput(pt);
+      dom.cursorX.textContent = `${formatted.x.toFixed(2)} pt`;
+      dom.cursorY.textContent = `${formatted.y.toFixed(2)} pt`;
+
+      if (state.editingPolygonId) {
+        const editPoly = state.polygons.find(p => p.id === state.editingPolygonId);
+        if (editPoly) {
+          if (state.draggingVertexIndex >= 0) {
+            editPoly.points[state.draggingVertexIndex] = {
+              xPt: pt.xPt,
+              yPtTopLeft: pt.yPtTopLeft
+            };
+            dom.drawCanvas.style.cursor = 'grabbing';
+            redrawOverlay();
+            renderPolygonsList();
+            return;
+          }
+
+          const vIdx = hitTestPolygonVertex(editPoly, pt);
+          const mIdx = vIdx === -1 ? hitTestPolygonMidpoint(editPoly, pt) : -1;
+
+          if (vIdx !== state.hoveredVertexIndex || mIdx !== state.hoveredMidpointIndex) {
+            state.hoveredVertexIndex = vIdx;
+            state.hoveredMidpointIndex = mIdx;
+            redrawOverlay();
+          }
+
+          if (vIdx >= 0) {
+            dom.drawCanvas.style.cursor = 'grab';
+          } else if (mIdx >= 0) {
+            dom.drawCanvas.style.cursor = 'copy';
+          } else if (isPointInPolygonPx(pdfPtToCanvasPx(pt.xPt, pt.yPtTopLeft), editPoly.points, state.scale)) {
+            dom.drawCanvas.style.cursor = 'default';
+          } else {
+            dom.drawCanvas.style.cursor = 'pointer';
+          }
+          return;
+        }
+      }
+
+      dom.drawCanvas.style.cursor = 'crosshair';
+
+      if ((state.drawMode === 'polygon' && state.currentVertices.length > 0) || state.isDraggingRect) {
+        redrawOverlay();
+      }
+    });
+
+    dom.drawCanvas.addEventListener('mouseleave', () => {
+      state.mousePosPt = null;
+      if (state.draggingVertexIndex >= 0) {
+        state.draggingVertexIndex = -1;
+      }
+      redrawOverlay();
+    });
+
+    dom.drawCanvas.addEventListener('mousedown', (e) => {
+      if (!state.pdfDoc || e.button !== 0) return;
+      const pt = getPointerPdfCoords(e);
+
+      if (state.editingPolygonId) {
+        const editPoly = state.polygons.find(p => p.id === state.editingPolygonId);
+        if (editPoly) {
+          const vIdx = hitTestPolygonVertex(editPoly, pt);
+          if (vIdx >= 0) {
+            state.draggingVertexIndex = vIdx;
+            dom.drawCanvas.style.cursor = 'grabbing';
+            return;
+          }
+
+          const mIdx = hitTestPolygonMidpoint(editPoly, pt);
+          if (mIdx >= 0) {
+            editPoly.points.splice(mIdx + 1, 0, { xPt: pt.xPt, yPtTopLeft: pt.yPtTopLeft });
+            state.draggingVertexIndex = mIdx + 1;
+            state.hoveredVertexIndex = mIdx + 1;
+            state.hoveredMidpointIndex = -1;
+            dom.drawCanvas.style.cursor = 'grabbing';
+            redrawOverlay();
+            renderPolygonsList();
+            showToast(t('toastVertexInserted'), 'info');
+            return;
+          }
+
+          const clickPx = pdfPtToCanvasPx(pt.xPt, pt.yPtTopLeft);
+          if (!isPointInPolygonPx(clickPx, editPoly.points, state.scale)) {
+            exitEditMode();
+            showToast(t('toastEditExited'));
+          }
+          return;
+        }
+      }
+
+      if (state.drawMode === 'rect') {
+        state.isDraggingRect = true;
+        state.rectStartPt = pt;
+        state.mousePosPt = pt;
+        return;
+      }
+
+      if (state.currentVertices.length >= 3) {
+        const firstPx = pdfPtToCanvasPx(state.currentVertices[0].xPt, state.currentVertices[0].yPtTopLeft);
+        const clickPx = pdfPtToCanvasPx(pt.xPt, pt.yPtTopLeft);
+        const dist = Math.hypot(clickPx.x - firstPx.x, clickPx.y - firstPx.y);
+        if (dist <= 12) {
+          finalizeCurrentPolygon();
+          return;
+        }
+      }
+
+      state.currentVertices.push(pt);
+      updateActiveDrawingBar();
+      redrawOverlay();
+    });
+
+    dom.drawCanvas.addEventListener('mouseup', (e) => {
+      if (state.editingPolygonId && state.draggingVertexIndex >= 0) {
+        state.draggingVertexIndex = -1;
+        dom.drawCanvas.style.cursor = 'grab';
+        redrawOverlay();
+        renderPolygonsList();
+        return;
+      }
+
+      if (state.drawMode === 'rect' && state.isDraggingRect && state.rectStartPt) {
+        const endPt = getPointerPdfCoords(e);
+        state.isDraggingRect = false;
+
+        const minX = Math.min(state.rectStartPt.xPt, endPt.xPt);
+        const maxX = Math.max(state.rectStartPt.xPt, endPt.xPt);
+        const minY = Math.min(state.rectStartPt.yPtTopLeft, endPt.yPtTopLeft);
+        const maxY = Math.max(state.rectStartPt.yPtTopLeft, endPt.yPtTopLeft);
+
+        if ((maxX - minX) >= 3 && (maxY - minY) >= 3) {
+          state.currentVertices = [
+            { xPt: minX, yPtTopLeft: minY },
+            { xPt: maxX, yPtTopLeft: minY },
+            { xPt: maxX, yPtTopLeft: maxY },
+            { xPt: minX, yPtTopLeft: maxY }
+          ];
+          finalizeCurrentPolygon();
+        } else {
+          redrawOverlay();
+        }
+        state.rectStartPt = null;
+      }
+    });
+
+    dom.drawCanvas.addEventListener('contextmenu', (e) => {
+      if (!state.editingPolygonId) return;
+      e.preventDefault();
+      const editPoly = state.polygons.find(p => p.id === state.editingPolygonId);
+      if (!editPoly) return;
+
+      const pt = getPointerPdfCoords(e);
+      const vIdx = hitTestPolygonVertex(editPoly, pt);
+      if (vIdx >= 0) {
+        if (editPoly.points.length <= 3) {
+          showToast(t('toastMinVertices'), 'error');
+          return;
+        }
+        editPoly.points.splice(vIdx, 1);
+        state.hoveredVertexIndex = -1;
+        redrawOverlay();
+        renderPolygonsList();
+        showToast(t('toastVertexRemoved'));
+      }
+    });
+
+    dom.drawCanvas.addEventListener('dblclick', (e) => {
+      if (!state.pdfDoc) return;
+      e.preventDefault();
+      const pt = getPointerPdfCoords(e);
+
+      if (state.drawMode === 'polygon' && state.currentVertices.length >= 3) {
+        const len = state.currentVertices.length;
+        if (len >= 4) {
+          const last = state.currentVertices[len - 1];
+          const prev = state.currentVertices[len - 2];
+          if (Math.hypot(last.xPt - prev.xPt, last.yPtTopLeft - prev.yPtTopLeft) < 2) {
+            state.currentVertices.pop();
+          }
+        }
+        finalizeCurrentPolygon();
+        return;
+      }
+
+      if (state.currentVertices.length <= 2) {
+        if (state.currentVertices.length > 0) {
+          cancelCurrentPolygon();
+        }
+
+        const hitPoly = findPolygonAtPdfPoint(pt);
+        if (hitPoly) {
+          enterEditMode(hitPoly.id);
+          showToast(t('toastEditStarted', hitPoly.name), 'info');
+        } else if (state.editingPolygonId) {
+          exitEditMode();
+        }
+      }
+    });
+
+    function finalizeCurrentPolygon() {
+      if (state.currentVertices.length < 3) {
+        showToast(t('toastMinVertices'), 'error');
+        return;
+      }
+
+      const id = 'poly_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      const color = POLYGON_PALETTE[state.colorIndex % POLYGON_PALETTE.length];
+      state.colorIndex++;
+
+      const countOnPage = state.polygons.filter(p => p.page === state.currentPage).length + 1;
+      const defaultName = `${t('areaPrefix')} ${countOnPage}`;
+
+      const newPoly = {
+        id,
+        page: state.currentPage,
+        name: defaultName,
+        color,
+        visible: true,
+        pageWidthPt: state.pageWidthPt,
+        pageHeightPt: state.pageHeightPt,
+        points: [...state.currentVertices]
+      };
+
+      state.polygons.push(newPoly);
+      state.selectedPolygonId = id;
+      state.newlyCreatedId = id;
+      state.currentVertices = [];
+
+      updateActiveDrawingBar();
+      redrawOverlay();
+      renderPolygonsList();
+      showToast(t('toastAreaCreated', defaultName, newPoly.points.length));
+    }
+
+    function cancelCurrentPolygon() {
+      state.currentVertices = [];
+      state.isDraggingRect = false;
+      state.rectStartPt = null;
+      updateActiveDrawingBar();
+      redrawOverlay();
+    }
+
+    function undoLastVertex() {
+      if (state.currentVertices.length > 0) {
+        state.currentVertices.pop();
+        updateActiveDrawingBar();
+        redrawOverlay();
+      }
+    }
+
+    function updateActiveDrawingBar() {
+      const count = state.currentVertices.length;
+      if (count > 0 && state.drawMode === 'polygon') {
+        dom.lblDrawingStatus.textContent = t('drawingVertices', count);
+        dom.btnFinishPoly.disabled = count < 3;
+        dom.btnFinishPoly.classList.toggle('opacity-40', count < 3);
+        dom.activeDrawingBar.classList.remove('hidden');
+      } else {
+        dom.activeDrawingBar.classList.add('hidden');
+      }
+    }
+
+    // =========================================================================
+    // PAINEL LATERAL: LISTAGEM, NOMEAÇÃO, VISIBILIDADE, DUPLICAÇÃO E CÓPIA
+    // =========================================================================
+
+    function renderPolygonsList() {
+      const scope = dom.filterScope.value;
+      const filtered = scope === 'current'
+        ? state.polygons.filter(p => p.page === state.currentPage)
+        : state.polygons;
+
+      dom.polyCountBadge.textContent = filtered.length;
+
+      Array.from(dom.polygonsList.children).forEach(child => {
+        if (child.id !== 'no-polygons-msg') child.remove();
+      });
+
+      if (filtered.length === 0) {
+        dom.noPolygonsMsg.classList.remove('hidden');
+        return;
+      }
+
+      dom.noPolygonsMsg.classList.add('hidden');
+
+      filtered.forEach((poly) => {
+        const isSelected = poly.id === state.selectedPolygonId;
+        const isEditing = poly.id === state.editingPolygonId;
+        const isVisible = poly.visible !== false;
+        const formattedPts = poly.points.map(pt => formatPointForOutput(pt, poly.pageHeightPt));
+        const bbox = computeBoundingBox(poly.points, poly.pageHeightPt);
+
+        const card = document.createElement('div');
+        card.className = `rounded-xl border p-3 transition ${
+          isEditing
+            ? 'bg-slate-850 border-amber-500/80 shadow-md shadow-amber-950/30'
+            : isSelected
+              ? 'bg-slate-850 border-indigo-500/80 shadow-md shadow-indigo-950/40'
+              : 'bg-slate-850/60 border-slate-800 hover:border-slate-700'
+        } ${!isVisible ? 'opacity-60' : ''}`;
+
+        card.innerHTML = `
+          <div class="flex items-center gap-1.5 mb-2">
+            <!-- Seletor de Cor -->
+            <input type="color" value="${poly.color}" data-action="color" data-id="${poly.id}"
+              title="${escapeHtml(t('cardColorTitle'))}"
+              class="w-5 h-5 rounded cursor-pointer bg-transparent border-0 p-0 shrink-0" />
+
+            <!-- Campo Editável de Nome da Área -->
+            <input type="text" value="${escapeHtml(poly.name)}" data-action="rename" data-id="${poly.id}"
+              placeholder="${escapeHtml(t('cardNamePlaceholder'))}"
+              class="flex-1 min-w-0 bg-slate-900/90 border border-slate-700/80 focus:border-indigo-500 rounded-lg px-2 py-1 text-xs font-semibold text-white focus:outline-none" />
+
+            <!-- Badge de Página -->
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 shrink-0">
+              ${escapeHtml(t('cardPageShort'))}${poly.page}
+            </span>
+
+            <!-- Botão Mostrar/Ocultar -->
+            <button type="button" data-action="toggle-vis" data-id="${poly.id}" title="${escapeHtml(isVisible ? t('cardHideTitle') : t('cardShowTitle'))}"
+              class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition shrink-0">
+              ${isVisible
+                ? '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>'
+                : '<svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"/></svg>'
+              }
+            </button>
+
+            <!-- Botão Editar Pontos -->
+            <button type="button" data-action="edit" data-id="${poly.id}" title="${escapeHtml(isEditing ? t('cardEditActiveTitle') : t('cardEditTitle'))}"
+              class="p-1.5 rounded-lg ${isEditing ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 hover:bg-amber-500/20 text-slate-300 hover:text-amber-300'} transition shrink-0">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+              </svg>
+            </button>
+
+            <!-- Botão Duplicar Área -->
+            <button type="button" data-action="duplicate" data-id="${poly.id}" title="${escapeHtml(t('cardDuplicateTitle'))}"
+              class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition shrink-0">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7H6a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2v-2" />
+              </svg>
+            </button>
+
+            <!-- Botão Copiar Coordenadas -->
+            <button type="button" data-action="copy" data-id="${poly.id}" title="${escapeHtml(t('cardCopyTitle'))}"
+              class="p-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 text-slate-300 hover:text-white transition shrink-0">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+              </svg>
+            </button>
+
+            <!-- Botão Excluir -->
+            <button type="button" data-action="delete" data-id="${poly.id}" title="${escapeHtml(t('cardDeleteTitle'))}"
+              class="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-400 hover:text-white transition shrink-0">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+
+          <!-- Bounding Box Resumido -->
+          <div class="text-[10px] font-mono text-slate-400 bg-slate-950/70 rounded-lg px-2.5 py-1.5 mb-2 flex flex-wrap justify-between gap-1 border border-slate-800/80">
+            <span>BBox: <strong class="text-slate-200">x:${bbox.x}, y:${bbox.y}</strong></span>
+            <span>${escapeHtml(t('cardSizeLabel'))} <strong class="text-slate-200">${bbox.width} × ${bbox.height} pt</strong></span>
+          </div>
+
+          <!-- Lista de Vértices do Polígono -->
+          <div class="space-y-1 max-h-32 overflow-y-auto pr-1">
+            ${formattedPts.map((pt, idx) => `
+              <div class="flex items-center justify-between text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900/60 text-slate-300">
+                <span class="text-slate-500">V${idx + 1}</span>
+                <span>(${pt.x.toFixed(2)}, ${pt.y.toFixed(2)})</span>
+              </div>
+            `).join('')}
+          </div>
+        `;
+
+        card.addEventListener('click', async (e) => {
+          if (e.target.closest('button') || e.target.tagName === 'INPUT') return;
+          state.selectedPolygonId = poly.id;
+          if (poly.page !== state.currentPage) {
+            state.currentPage = poly.page;
+            await renderCurrentPage();
+          } else {
+            redrawOverlay();
+          }
+          renderPolygonsList();
+        });
+
+        dom.polygonsList.appendChild(card);
+
+        if (state.newlyCreatedId === poly.id) {
+          const input = card.querySelector('input[data-action="rename"]');
+          if (input) {
+            input.focus();
+            input.select();
+          }
+          state.newlyCreatedId = null;
+        }
+      });
+    }
+
+    dom.polygonsList.addEventListener('input', (e) => {
+      const action = e.target.dataset.action;
+      const id = e.target.dataset.id;
+      if (!action || !id) return;
+
+      const poly = state.polygons.find(p => p.id === id);
+      if (!poly) return;
+
+      if (action === 'rename') {
+        poly.name = e.target.value;
+        if (state.editingPolygonId === id) {
+          dom.editingPolyName.textContent = poly.name || t('unnamedArea');
+        }
+        redrawOverlay();
+      } else if (action === 'color') {
+        poly.color = e.target.value;
+        redrawOverlay();
+      }
+    });
+
+    dom.polygonsList.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const action = btn.dataset.action;
+      const id = btn.dataset.id;
+      const poly = state.polygons.find(p => p.id === id);
+      if (!poly) return;
+
+      if (action === 'toggle-vis') {
+        poly.visible = poly.visible === false ? true : false;
+        if (!poly.visible && state.editingPolygonId === id) {
+          exitEditMode();
+        }
+        redrawOverlay();
+        renderPolygonsList();
+      } else if (action === 'edit') {
+        if (state.editingPolygonId === id) {
+          exitEditMode();
+          showToast(t('toastEditFinished'));
+        } else {
+          if (poly.page !== state.currentPage) {
+            state.currentPage = poly.page;
+            await renderCurrentPage();
+          }
+          enterEditMode(id);
+          showToast(t('toastEditStarted', poly.name), 'info');
+        }
+      } else if (action === 'duplicate') {
+        const dupId = 'poly_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        const offsetPt = 12;
+        const dupPoly = {
+          id: dupId,
+          page: poly.page,
+          name: `${poly.name} ${t('copySuffix')}`,
+          color: POLYGON_PALETTE[state.colorIndex++ % POLYGON_PALETTE.length],
+          visible: true,
+          pageWidthPt: poly.pageWidthPt,
+          pageHeightPt: poly.pageHeightPt,
+          points: poly.points.map(p => ({
+            xPt: Math.min(poly.pageWidthPt, p.xPt + offsetPt),
+            yPtTopLeft: Math.min(poly.pageHeightPt, p.yPtTopLeft + offsetPt)
+          }))
+        };
+        state.polygons.push(dupPoly);
+        state.selectedPolygonId = dupId;
+        redrawOverlay();
+        renderPolygonsList();
+        showToast(t('toastAreaDuplicated', poly.name));
+      } else if (action === 'delete') {
+        state.polygons = state.polygons.filter(p => p.id !== id);
+        if (state.selectedPolygonId === id) state.selectedPolygonId = null;
+        if (state.editingPolygonId === id) {
+          state.editingPolygonId = null;
+          updateEditModeBar();
+        }
+        redrawOverlay();
+        renderPolygonsList();
+        showToast(t('toastAreaDeleted', poly.name));
+      } else if (action === 'copy') {
+        const payload = buildPolygonExportObject(poly);
+        copyTextToClipboard(JSON.stringify(payload, null, 2));
+        showToast(t('toastAreaCopied', poly.name));
+      }
+    });
+
+    // =========================================================================
+    // EXPORTAÇÃO DE DADOS (JSON) E IMAGEM DA PÁGINA (PNG / JPG)
+    // =========================================================================
+
+    function buildPolygonExportObject(poly) {
+      const vertices = poly.points.map(pt => formatPointForOutput(pt, poly.pageHeightPt));
+      const boundingBox = computeBoundingBox(poly.points, poly.pageHeightPt);
+      return {
+        name: poly.name,
+        page: poly.page,
+        color: poly.color,
+        unit: 'pt',
+        coordinateOrigin: state.coordOrigin,
+        boundingBox,
+        vertices
+      };
+    }
+
+    function buildFullExportPayload() {
+      return {
+        document: state.fileName,
+        totalPages: state.totalPages,
+        unit: 'pt',
+        coordinateOrigin: state.coordOrigin,
+        areas: state.polygons.map(buildPolygonExportObject)
+      };
+    }
+
+    async function exportCurrentPageAsImage() {
+      if (!state.pdfDoc) return;
+
+      const format = document.querySelector('input[name="export-format"]:checked').value;
+      const exportScale = parseFloat(dom.exportScale.value) || 2;
+      const includePolygons = dom.exportIncludePolygons.checked;
+      const includeLabels = dom.exportIncludeLabels.checked;
+      const includeCoords = dom.exportIncludeCoords.checked;
+      const includeVertices = dom.exportIncludeVertices.checked;
+      const coordPrecision = parseInt(dom.exportCoordPrecision.value, 10) || 0;
+      const layoutMode = dom.exportLabelLayout ? dom.exportLabelLayout.value : 'smart';
+
+      showToast(t('toastGeneratingImg'), 'info');
+
+      try {
+        const page = await state.pdfDoc.getPage(state.currentPage);
+        const viewport = page.getViewport({ scale: exportScale });
+
+        const offCanvas = document.createElement('canvas');
+        offCanvas.width = Math.round(viewport.width);
+        offCanvas.height = Math.round(viewport.height);
+        const offCtx = offCanvas.getContext('2d');
+
+        offCtx.fillStyle = '#ffffff';
+        offCtx.fillRect(0, 0, offCanvas.width, offCanvas.height);
+
+        await page.render({
+          canvasContext: offCtx,
+          viewport: viewport
+        }).promise;
+
+        const pagePolys = state.polygons.filter(p => p.page === state.currentPage && p.visible !== false);
+        const globalLayout = computeSmartLabelLayout(offCtx, pagePolys, exportScale, {
+          includeLabels,
+          includePointCoords: includeCoords,
+          coordPrecision,
+          layoutMode
+        });
+
+        for (const poly of pagePolys) {
+          drawPolygonOnContext(offCtx, poly, exportScale, {
+            isSelected: false,
+            isEditing: false,
+            includePolygons,
+            includeLabels,
+            includeVertices,
+            includePointCoords: includeCoords,
+            coordPrecision,
+            layoutPlan: globalLayout.byPolyId[poly.id]
+          });
+        }
+
+        const mimeType = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+        const quality = format === 'jpeg' ? 0.94 : 1.0;
+        const ext = format === 'jpeg' ? 'jpg' : 'png';
+        const baseName = state.fileName.replace(/\.pdf$/i, '');
+        const downloadName = `${baseName}_page_${state.currentPage}.${ext}`;
+
+        const dataUrl = offCanvas.toDataURL(mimeType, quality);
+        const link = document.createElement('a');
+        link.href = dataUrl;
+        link.download = downloadName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+
+        dom.exportImgModal.classList.add('hidden');
+        showToast(t('toastImageSaved', downloadName));
+      } catch (err) {
+        console.error(err);
+        showToast(t('toastImageError'), 'error');
+      }
+    }
+
+    // =========================================================================
+    // EVENTOS DE INTERFACE, UPLOAD, DRAG-AND-DROP E ATALHOS DE TECLADO
+    // =========================================================================
+
+    dom.languageSelect.addEventListener('change', (e) => {
+      const nextLang = e.target.value;
+      if (!I18N[nextLang]) return;
+      state.lang = nextLang;
+      try {
+        localStorage.setItem('pdf_poly_lang', nextLang);
+      } catch (err) {
+        // Ignore storage error in sandboxed iframes
+      }
+      applyTranslations();
+      showToast(t('toastLangChanged'), 'info');
+    });
+
+    dom.pdfUpload.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => loadPdfFromArrayBuffer(ev.target.result, file.name);
+      reader.readAsArrayBuffer(file);
+      e.target.value = '';
+    });
+
+    ['dragenter', 'dragover'].forEach(evtName => {
+      dom.canvasViewport.addEventListener(evtName, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+    });
+
+    dom.canvasViewport.addEventListener('drop', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file && file.type === 'application/pdf') {
+        const reader = new FileReader();
+        reader.onload = (ev) => loadPdfFromArrayBuffer(ev.target.result, file.name);
+        reader.readAsArrayBuffer(file);
+      } else if (file) {
+        showToast(t('toastOnlyPdf'), 'error');
+      }
+    });
+
+    // Navegação de Páginas
+    dom.btnPrevPage.addEventListener('click', () => {
+      if (state.currentPage > 1) {
+        cancelCurrentPolygon();
+        exitEditMode();
+        state.currentPage--;
+        renderCurrentPage();
+        renderPolygonsList();
+      }
+    });
+
+    dom.btnNextPage.addEventListener('click', () => {
+      if (state.currentPage < state.totalPages) {
+        cancelCurrentPolygon();
+        exitEditMode();
+        state.currentPage++;
+        renderCurrentPage();
+        renderPolygonsList();
+      }
+    });
+
+    dom.pageNumInput.addEventListener('change', () => {
+      if (!state.pdfDoc) return;
+      let target = parseInt(dom.pageNumInput.value, 10);
+      if (isNaN(target)) target = state.currentPage;
+      target = Math.max(1, Math.min(state.totalPages, target));
+      if (target !== state.currentPage) {
+        cancelCurrentPolygon();
+        exitEditMode();
+        state.currentPage = target;
+        renderCurrentPage();
+        renderPolygonsList();
+      } else {
+        dom.pageNumInput.value = state.currentPage;
+      }
+    });
+
+    // Controles de Zoom
+    dom.btnZoomIn.addEventListener('click', () => {
+      if (!state.pdfDoc) return;
+      state.scale = Math.min(3.5, Number((state.scale + 0.15).toFixed(2)));
+      renderCurrentPage();
+    });
+
+    dom.btnZoomOut.addEventListener('click', () => {
+      if (!state.pdfDoc) return;
+      state.scale = Math.max(0.35, Number((state.scale - 0.15).toFixed(2)));
+      renderCurrentPage();
+    });
+
+    dom.btnZoomReset.addEventListener('click', () => {
+      if (!state.pdfDoc) return;
+      state.scale = 1.0;
+      renderCurrentPage();
+    });
+
+    dom.btnZoomFit.addEventListener('click', fitPageToViewport);
+
+    // Alternar Modo de Ferramenta (Polígono vs Retângulo)
+    function setDrawMode(mode) {
+      cancelCurrentPolygon();
+      exitEditMode();
+      state.drawMode = mode;
+      if (mode === 'polygon') {
+        dom.modePolygon.className = 'flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-indigo-600 text-white shadow-sm transition';
+        dom.modeRect.className = 'flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-slate-300 hover:text-white transition';
+      } else {
+        dom.modeRect.className = 'flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-indigo-600 text-white shadow-sm transition';
+        dom.modePolygon.className = 'flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-slate-300 hover:text-white transition';
+      }
+      updateStatusHint();
+    }
+
+    dom.modePolygon.addEventListener('click', () => setDrawMode('polygon'));
+    dom.modeRect.addEventListener('click', () => setDrawMode('rect'));
+
+    function updateStatusHint() {
+      if (!state.pdfDoc) {
+        dom.statusHint.textContent = t('statusReady');
+        return;
+      }
+      if (state.editingPolygonId) {
+        dom.statusHint.textContent = t('statusEditing');
+        return;
+      }
+      dom.statusHint.textContent = state.drawMode === 'polygon'
+        ? t('statusPolygon')
+        : t('statusRect');
+    }
+
+    // Alteração de Origem das Coordenadas
+    dom.coordOrigin.addEventListener('change', (e) => {
+      state.coordOrigin = e.target.value;
+      redrawOverlay();
+      renderPolygonsList();
+      showToast(t('toastOriginChanged', e.target.value));
+    });
+
+    // Filtro e Limpeza no Painel Lateral
+    dom.filterScope.addEventListener('change', renderPolygonsList);
+
+    dom.btnClearPage.addEventListener('click', () => {
+      const hasAny = state.polygons.some(p => p.page === state.currentPage);
+      if (!hasAny) return;
+      state.polygons = state.polygons.filter(p => p.page !== state.currentPage);
+      state.selectedPolygonId = null;
+      exitEditMode();
+      redrawOverlay();
+      renderPolygonsList();
+      showToast(t('toastPageCleared', state.currentPage));
+    });
+
+    // Botões da Barra Flutuante de Desenho e Edição
+    dom.btnUndoVertex.addEventListener('click', undoLastVertex);
+    dom.btnFinishPoly.addEventListener('click', finalizeCurrentPolygon);
+    dom.btnCancelPoly.addEventListener('click', cancelCurrentPolygon);
+    dom.btnExitEdit.addEventListener('click', () => {
+      exitEditMode();
+      showToast(t('toastEditFinished'));
+    });
+
+    dom.btnToggleLiveCoords.addEventListener('click', () => {
+      state.showLivePointCoords = !state.showLivePointCoords;
+      dom.btnToggleLiveCoords.className = state.showLivePointCoords
+        ? 'p-1.5 rounded-lg bg-indigo-600 text-white border border-indigo-500 transition'
+        : 'p-1.5 rounded-lg bg-slate-850 hover:bg-slate-800 text-slate-400 border border-slate-700/80 transition';
+      redrawOverlay();
+      showToast(state.showLivePointCoords ? t('toastLiveCoordsOn') : t('toastLiveCoordsOff'));
+    });
+
+    // Atalhos de Teclado Globais
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') {
+        if (e.key === 'Enter') e.target.blur();
+        return;
+      }
+
+      if (e.key === 'Enter') {
+        if (state.editingPolygonId) {
+          e.preventDefault();
+          exitEditMode();
+          showToast(t('toastEditFinished'));
+        } else if (state.currentVertices.length >= 3) {
+          e.preventDefault();
+          finalizeCurrentPolygon();
+        }
+      } else if (e.key === 'Escape') {
+        if (state.editingPolygonId) {
+          exitEditMode();
+          showToast(t('toastEditExited'));
+        }
+        cancelCurrentPolygon();
+        dom.exportImgModal.classList.add('hidden');
+        dom.jsonModal.classList.add('hidden');
+      } else if ((e.key === 'Backspace' || (e.key === 'z' && (e.ctrlKey || e.metaKey))) && state.currentVertices.length > 0) {
+        e.preventDefault();
+        undoLastVertex();
+      }
+    });
+
+    // Modal de Exportação de Imagem
+    dom.btnOpenExportImg.addEventListener('click', () => {
+      if (!state.pdfDoc) return;
+      dom.exportImgModal.classList.remove('hidden');
+    });
+    dom.closeExportModal.addEventListener('click', () => dom.exportImgModal.classList.add('hidden'));
+    dom.cancelExportModal.addEventListener('click', () => dom.exportImgModal.classList.add('hidden'));
+    dom.confirmExportImg.addEventListener('click', exportCurrentPageAsImage);
+
+    // Modal de Exportação JSON
+    dom.btnExportJson.addEventListener('click', () => {
+      if (!state.pdfDoc) return;
+      const jsonStr = JSON.stringify(buildFullExportPayload(), null, 2);
+      dom.jsonOutput.textContent = jsonStr;
+      dom.jsonModal.classList.remove('hidden');
+    });
+
+    dom.closeJsonModal.addEventListener('click', () => dom.jsonModal.classList.add('hidden'));
+
+    dom.btnCopyJsonModal.addEventListener('click', () => {
+      copyTextToClipboard(dom.jsonOutput.textContent);
+      showToast(t('toastJsonCopied'));
+    });
+
+    dom.btnDownloadJson.addEventListener('click', () => {
+      const blob = new Blob([dom.jsonOutput.textContent], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const baseName = state.fileName.replace(/\.pdf$/i, '');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${baseName}_coordinates.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(t('toastJsonDownloaded'));
+    });
+
+    // Inicializa idioma padrão (Inglês) ou preferência salva
+    applyTranslations();
+  </script>
+</body>
+</html>
